@@ -13,6 +13,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
     
     - name: Setup Node.js
       uses: actions/setup-node@v4
@@ -35,3 +37,8 @@ jobs:
         # Provide dummy environment variables in case they are required during build time
         DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
         JWT_SECRET: "dummy-secret-for-ci"
+
+    - name: Run SonarQube analysis
+      uses: SonarSource/sonarqube-scan-action@v8
+      env:
+        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
