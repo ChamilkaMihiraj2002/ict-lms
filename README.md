@@ -24,6 +24,14 @@ npm run dev
 
 **Existing installations:** follow [the migration guide](docs/MIGRATIONS.md) before running `db:migrate`. An existing database created using `db push` needs to be baselined first.
 
+To load the English and Sinhala demo content into your development database, run the following after migration:
+
+```sh
+ALLOW_DEMO_SEED=true npm run db:seed
+```
+
+At `/login`, use `alex.ict@school.lk` with `password123` for the student view or `admin@ict.lk` with `adminpassword123` for the teacher view. Seeding resets the demo accounts’ passwords and grants the demo admin account the admin role.
+
 To create your first teacher account, set `LMS_ADMIN_EMAIL`, `LMS_ADMIN_PASSWORD` and optionally `LMS_ADMIN_NAME` in your local environment, then run:
 
 ```sh

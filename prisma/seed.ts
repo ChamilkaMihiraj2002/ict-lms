@@ -49,11 +49,11 @@ async function main() {
 
   // Sinhala Medium Student User
   await prisma.user.upsert({
-    where: { email: 'kavindi.si@school.lk' },
+    where: { email: 'kavindya.si@school.lk' },
     update: { password: hashedStudentPassword },
     create: {
-      name: 'කවින්දි ප්‍රනාන්දු',
-      email: 'kavindi.si@school.lk',
+      name: 'Imashi Kavindya',
+      email: 'kavindya.si@school.lk',
       password: hashedStudentPassword,
       role: 'STUDENT',
       grade: 10,

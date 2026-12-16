@@ -10,7 +10,8 @@
     "lint": "eslint",
     "test": "node --test tests/unit/*.test.mjs",
     "test:integration": "node tests/integration/lms.mjs",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "prisma db seed"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",
