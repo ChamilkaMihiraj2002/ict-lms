@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     const user = matches.find(candidate => candidate.email === email) ?? matches[0];
     const password = typeof body?.password === 'string' ? body.password : '';
     const valid = await bcrypt.compare(password, user?.password ?? dummyHash);
-    if (!valid || !user) return await denied();
+    if (!valid || !user || (body.portal !== undefined && body.portal !== user.role)) return await denied();
     const { password: stored, totpSecret, ...profile } = user;
     const admin = user.role === 'ADMIN';
     const step = admin ? matchingStep(totpSecret, body.totp) : null;

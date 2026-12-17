@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Valid session required.' }, { status: 401 });
     }
     // For page routes, redirect to login with callbackUrl
-    const loginUrl = new URL('/login', request.url);
+    const loginUrl = new URL(isAdminPage ? '/login/admin' : '/login', request.url);
     loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);
   }

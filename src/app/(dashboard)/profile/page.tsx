@@ -61,7 +61,7 @@ export default function ProfilePage() {
       const res = await fetch('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(fields)) });
       if (!res.ok) throw new Error((await res.json()).error);
       logoutStoredUser();
-      router.replace('/login');
+      router.replace(isAdmin ? '/login/admin' : '/login');
       router.refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to change password.'); }
     finally { setLoading(false); }
@@ -70,10 +70,10 @@ export default function ProfilePage() {
   const handleLogout = async () => {
     const res = await fetch('/api/auth/logout', { method: 'POST' });
     if (!res.ok) { setMessage('Unable to sign out. Please try again.'); return; }
-    logoutStoredUser(); router.push('/login'); router.refresh();
+    logoutStoredUser(); router.replace(isAdmin ? '/login/admin' : '/login'); router.refresh();
   };
 
-  const isAdmin = (user as any).role === 'ADMIN';
+  const isAdmin = user.role === 'ADMIN';
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">

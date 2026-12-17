@@ -37,11 +37,11 @@ export function ProfileDropdown({ user }: ProfileDropdownProps) {
     }
     logoutStoredUser();
     setIsOpen(false);
-    router.push('/login');
+    router.replace(isAdmin ? '/login/admin' : '/login');
     router.refresh();
   };
 
-  const isAdmin = (user as any).role === 'ADMIN';
+  const isAdmin = user.role === 'ADMIN';
 
   return (
     <div className="relative" ref={dropdownRef}>

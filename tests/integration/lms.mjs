@@ -50,7 +50,8 @@ async function account(role, grade = 10, medium = 'ENGLISH') {
     status(await api('/api/auth/login', null, 'POST', { email, password }), 401);
     status(await api('/api/auth/login', null, 'POST', { email, password, totp: 'bad' }), 401);
   }
-  const login = await api('/api/auth/login', null, 'POST', { email, password, totp });
+  if (role === 'ADMIN') status(await api('/api/auth/login', null, 'POST', { email, password, totp, portal: 'STUDENT' }), 401);
+  const login = await api('/api/auth/login', null, 'POST', { email, password, totp, portal: role });
   status(login, 200);
   for (const flag of ['HttpOnly', 'Secure', 'SameSite=lax', 'Expires=', 'Max-Age=604800']) assert.ok(login.setCookie.toLowerCase().includes(flag.toLowerCase()));
   assert.ok(!('password' in login.data.user) && !('totpSecret' in login.data.user));
@@ -67,6 +68,14 @@ try {
   assert.equal(await prisma.user.count({ where: { email: 'admin@ict.lk' } }), 0); checks++;
   const admin = await account('ADMIN');
   const student = await account('STUDENT');
+  status(await api('/api/auth/login', null, 'POST', { email: student.email, password, totp: '123456', portal: 'ADMIN' }), 401);
+  const redirect = await fetch(base + '/admin/classroom', { redirect: 'manual' });
+  assert.equal(new URL(redirect.headers.get('location'), base).pathname, '/login/admin');
+  for (const [path, hasFactor] of [['/login', false], ['/login/admin', true], ['/register', false]]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200);
+    assert.equal((await response.text()).includes('name="totp"'), hasFactor);
+  }
   for (const [path, cookie, heading] of [['/admin/classroom', admin.cookie, 'Bring your class together.'], ['/classroom', student.cookie, 'Your classroom, all in one place.']]) {
     const response = await fetch(base + path, { headers: { Cookie: cookie } });
     assert.equal(response.status, 200); assert.ok((await response.text()).includes(heading)); checks++;
