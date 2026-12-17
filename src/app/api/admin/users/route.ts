@@ -1,4 +1,5 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
+import { personalAdminIdentity } from '@/server/auth/mfa.mjs';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
 
@@ -23,7 +24,7 @@ export async function GET() {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Fetch admin users error:', error);
+    console.error('Fetch admin users error');
     return NextResponse.json({ error: 'Failed to fetch users' }, { status: 500 });
   }
 }
@@ -42,12 +43,18 @@ export async function PATCH(request: Request) {
         (role !== undefined && !['ADMIN', 'STUDENT'].includes(role))) {
       return NextResponse.json({ error: 'Choose a valid grade, medium and role.' }, { status: 400 });
     }
+    if (role === 'ADMIN') {
+      const enrolled = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true, totpSecret: true } });
+      if (!enrolled?.totpSecret || !personalAdminIdentity(enrolled.name, enrolled.email)) {
+        return NextResponse.json({ error: 'Enroll this personal account with the administrator provisioning command first.' }, { status: 400 });
+      }
+    }
     const updated = await prisma.user.update({
       where: { id: userId },
       data: {
         ...(grade !== undefined && { grade: parseInt(String(grade), 10) }),
         ...(medium !== undefined && { medium }),
-        ...(role !== undefined && { role }),
+        ...(role !== undefined && { role, sessions: { deleteMany: {} } }),
       },
       select: {
         id: true,
@@ -65,7 +72,7 @@ export async function PATCH(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Update user error:', error);
+    console.error('Update user error');
     return NextResponse.json({ error: 'Failed to update user' }, { status: 500 });
   }
 }
@@ -88,7 +95,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Delete user error:', error);
+    console.error('Delete user error');
     return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 });
   }
 }

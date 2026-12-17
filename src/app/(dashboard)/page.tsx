@@ -35,7 +35,7 @@ export default function StudentDashboard() {
       setSelectedMedium(currentUser.medium || 'ENGLISH');
     }
 
-    // Fetch live session from JWT cookie via /api/auth/me
+    // Fetch live session from session cookie via /api/auth/me
     fetch('/api/auth/me')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {

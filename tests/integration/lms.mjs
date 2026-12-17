@@ -4,6 +4,15 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { Secret, TOTP } from 'otpauth';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+
+const password = randomBytes(24).toString('hex');
+const newPassword = randomBytes(24).toString('hex');
+const logCanaries = [password, newPassword];
+process.env.JWT_SECRET ??= 'local-test-only-secret';
 
 const connectionString = process.env.LMS_TEST_DATABASE_URL;
 const base = process.env.LMS_TEST_BASE_URL || 'http://127.0.0.1:3107';
@@ -11,21 +20,45 @@ if (!connectionString || new URL(connectionString).hostname !== '127.0.0.1' || n
 const pool = new pg.Pool({ connectionString });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 const suffix = Date.now();
+const suiteIp = '2001:db8::' + randomBytes(2).toString('hex');
 const userIds = [], itemIds = [];
 let courseId;
 let checks = 0;
-async function api(path, cookie, method = 'GET', body) {
-  const response = await fetch(base + path, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function api(path, cookie, method = 'GET', body, ip = suiteIp) {
+  const response = await fetch(base + path, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(ip ? { 'x-real-ip': ip } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json();
-  return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  return { status: response.status, data, setCookie: response.headers.get('set-cookie'), cookie: response.headers.get('set-cookie')?.split(';')[0] };
 }
 function status(result, expected) { assert.equal(result.status, expected, JSON.stringify(result.data)); checks++; }
 async function account(role, grade = 10, medium = 'ENGLISH') {
   const email = `test-${role}-${grade}-${medium}-${suffix}@example.com`;
-  const user = await prisma.user.create({ data: { email, name: `Test ${role}`, role, grade, medium, password: await bcrypt.hash('Test-password-123', 10) } });
+  const secret = new Secret({ size: 20 });
+  let user;
+  if (role === 'ADMIN') {
+    const env = { ...process.env, DATABASE_URL: connectionString, LMS_ADMIN_EMAIL: email, LMS_ADMIN_NAME: 'Test Teacher', LMS_ADMIN_PASSWORD: password, LMS_ADMIN_TOTP_SECRET: secret.base32 };
+    const provision = overrides => execFileSync(process.execPath, ['scripts/create-admin.mjs'], { env: { ...env, ...overrides }, stdio: 'pipe' });
+    assert.throws(() => provision({ LMS_ADMIN_EMAIL: 'admin@ict.lk' }));
+    assert.throws(() => provision({ LMS_ADMIN_PASSWORD: 'password1234' }));
+    provision({});
+    user = await prisma.user.findUniqueOrThrow({ where: { email: email.toLowerCase() } });
+  } else {
+    user = await prisma.user.create({ data: { email, name: 'Test Student', role, grade, medium, password: await bcrypt.hash(password, 12) } });
+  }
   userIds.push(user.id);
-  const login = await api('/api/auth/login', null, 'POST', { email, password: 'Test-password-123' });
-  status(login, 200); assert.ok(login.cookie);
+  const totp = new TOTP({ secret }).generate();
+  if (role === 'ADMIN') {
+    status(await api('/api/auth/login', null, 'POST', { email, password }), 401);
+    status(await api('/api/auth/login', null, 'POST', { email, password, totp: 'bad' }), 401);
+  }
+  const login = await api('/api/auth/login', null, 'POST', { email, password, totp });
+  status(login, 200);
+  for (const flag of ['HttpOnly', 'Secure', 'SameSite=lax', 'Expires=', 'Max-Age=604800']) assert.ok(login.setCookie.toLowerCase().includes(flag.toLowerCase()));
+  assert.ok(!('password' in login.data.user) && !('totpSecret' in login.data.user));
+  logCanaries.push(user.password, login.cookie.split('=')[1], secret.base32);
+  if (role === 'ADMIN') {
+    logCanaries.push(user.totpSecret);
+    status(await api('/api/auth/login', null, 'POST', { email, password, totp }), 401);
+  }
   return { ...user, cookie: login.cookie };
 }
 try {
@@ -90,6 +123,56 @@ try {
   status(await api(`/api/classroom?id=${itemId}`, admin.cookie, 'DELETE'), 200);
   assert.equal(await prisma.submission.count({ where: { itemId } }), 0); checks++;
   const logout = await api('/api/auth/logout', student.cookie, 'POST'); status(logout, 200);
+  status(await api('/api/auth/me', student.cookie), 401);
+  const signIn = (email, candidate, ip) => api('/api/auth/login', null, 'POST', { email, password: candidate }, ip);
+  const wrong = await signIn(student.email, 'wrong');
+  const unknown = await signIn(`absent-${suffix}@example.com`, 'wrong');
+  status(wrong, 401);
+  status(unknown, 401);
+  assert.deepEqual(wrong.data, unknown.data);
+
+  const registration = { name: 'Password Tester', email: `policy-${suffix}@example.com`, password: 'short' };
+  for (const weak of ['short', 'password1234', 'a'.repeat(73)]) {
+    status(await api('/api/auth/register', null, 'POST', { ...registration, password: weak }), 400);
+  }
+  const registered = await api('/api/auth/register', null, 'POST', { ...registration, password });
+  status(registered, 200);
+  userIds.push(registered.data.user.id);
+  const stored = await prisma.user.findUniqueOrThrow({ where: { id: registered.data.user.id } });
+  assert.match(stored.password, /^\$2[aby]\$12\$/);
+  assert.ok(await bcrypt.compare(password, stored.password));
+  const second = await signIn(registration.email, password);
+  status(second, 200);
+  const change = (old, next) => api('/api/auth/password', registered.cookie, 'POST', { currentPassword: old, newPassword: next });
+  status(await change('wrong', newPassword), 403);
+  status(await change(password, 'password1234'), 400);
+  status(await change(password, newPassword), 200);
+  for (const cookie of [registered.cookie, second.cookie]) status(await api('/api/auth/me', cookie), 401);
+  status(await signIn(registration.email, password), 401);
+  const fresh = await signIn(registration.email, newPassword);
+  status(fresh, 200);
+  const digest = createHash('sha256').update(fresh.cookie.split('=')[1]).digest('hex');
+  await prisma.authSession.update({ where: { digest }, data: { expiresAt: new Date(0) } });
+  status(await api('/api/auth/me', fresh.cookie), 401);
+
+  const ip = '2001:db8:1::' + randomBytes(2).toString('hex');
+  for (let n = 0; n < 5; n++) status(await signIn(other.email.toUpperCase(), 'wrong', suiteIp + ':' + (n + 1)), 401);
+  status(await signIn(other.email, password, ip), 429);
+  for (let n = 0; n < 29; n++) status(await signIn(`missing-${suffix}-${n}@example.com`, 'wrong', ip), 401);
+  status(await signIn(student.email, password, ip), 429);
+  // Expire the blocked windows on the database clock and retry the same credentials.
+  const blocked = await prisma.authAudit.findFirstOrThrow({ where: { event: 'login_blocked' }, orderBy: { id: 'desc' } });
+  await prisma.loginBucket.update({ where: { key: blocked.source }, data: { expiresAt: new Date(0) } });
+  status(await signIn(student.email, password, ip), 200);
+  const audit = await prisma.authAudit.findMany({ where: { subject: { in: userIds } } });
+  for (const event of ['register', 'login', 'password_changed', 'logout']) assert.ok(audit.some(a => a.flow === 'F07' && a.event === event));
+  const failures = await prisma.authAudit.findMany({ where: { flow: 'F08' } });
+  assert.ok(failures.some(a => a.event === 'login_blocked'));
+  assert.ok(failures.every(a => /^[a-f0-9]{64}$/.test(a.subject) && /^[a-f0-9]{64}$/.test(a.source)));
+  const auditText = JSON.stringify([...audit, ...failures]);
+  const serverLog = process.env.LMS_TEST_SERVER_LOG ? await readFile(process.env.LMS_TEST_SERVER_LOG, 'utf8') : '';
+  logCanaries.push(stored.password, digest, registered.cookie.split('=')[1], second.cookie.split('=')[1], fresh.cookie.split('=')[1]);
+  for (const sensitive of logCanaries) assert.ok(!auditText.includes(sensitive) && !serverLog.includes(sensitive), 'Credential material appeared in audit or server logs');
   console.log(`PASS: ${checks} integration checks covering roles, cohorts, activities, grading, progress concurrency, quizzes, ownership, profile and logout.`);
 } finally {
   await prisma.classroomItem.deleteMany({ where: { id: { in: itemIds } } });

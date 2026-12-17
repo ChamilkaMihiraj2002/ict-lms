@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Create lesson error:', error);
+    console.error('Create lesson error');
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to create lesson' }, { status: 500 });
   }
 }
@@ -88,7 +88,7 @@ export async function PUT(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Update lesson error:', error);
+    console.error('Update lesson error');
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to update lesson' }, { status: 500 });
   }
 }
@@ -111,7 +111,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Delete lesson error:', error);
+    console.error('Delete lesson error');
     return NextResponse.json({ error: 'Failed to delete lesson' }, { status: 500 });
   }
 }

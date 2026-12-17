@@ -12,7 +12,7 @@ export async function GET() {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Admin fetch papers error:', error);
+    console.error('Admin fetch papers error');
     return NextResponse.json({ error: 'Failed to fetch papers' }, { status: 500 });
   }
 }
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Create paper API error:', error);
+    console.error('Create paper API error');
     return NextResponse.json({ error: 'Failed to create paper' }, { status: 500 });
   }
 }
@@ -77,7 +77,7 @@ export async function PUT(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Update paper API error:', error);
+    console.error('Update paper API error');
     return NextResponse.json({ error: 'Failed to update paper' }, { status: 500 });
   }
 }
@@ -100,7 +100,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Delete paper error:', error);
+    console.error('Delete paper error');
     return NextResponse.json({ error: 'Failed to delete paper' }, { status: 500 });
   }
 }

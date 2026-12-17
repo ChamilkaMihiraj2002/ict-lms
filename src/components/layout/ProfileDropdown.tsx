@@ -14,6 +14,7 @@ interface ProfileDropdownProps {
 export function ProfileDropdown({ user }: ProfileDropdownProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -28,9 +29,11 @@ export function ProfileDropdown({ user }: ProfileDropdownProps) {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } catch (e) {
-      console.error('Logout error:', e);
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok && response.status !== 401) throw new Error();
+    } catch {
+      setLogoutError('Sign-out failed. Please try again.');
+      return;
     }
     logoutStoredUser();
     setIsOpen(false);
@@ -42,7 +45,7 @@ export function ProfileDropdown({ user }: ProfileDropdownProps) {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      {/* Profile Trigger Button */}
+      {logoutError && <p role="alert">{logoutError}</p>}
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-3 pl-2 border-l border-slate-200 dark:border-slate-800 hover:opacity-90 transition-opacity focus:outline-none"

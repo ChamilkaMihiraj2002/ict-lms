@@ -16,6 +16,7 @@ export async function requireUser(role?: 'ADMIN' | 'STUDENT') {
   if (!session) throw new ApiError('Please sign in to continue.', 401);
   const user = await prisma.user.findUnique({ where: { id: session.userId }, select: publicUserSelect });
   if (!user) throw new ApiError('Your account is no longer available.', 401);
+  if (user.role === 'ADMIN' && !session.adminMfa) throw new ApiError('Please sign in again.', 401);
   if (role && user.role !== role) throw new ApiError('You do not have access to this action.', 403);
   return user;
 }
@@ -29,6 +30,6 @@ export function apiError(error: unknown) {
 export function serverError(error: unknown) {
   const known = apiError(error);
   if (known) return known;
-  console.error('LMS request failed:', error);
+  console.error('LMS request failed');
   return NextResponse.json({ error: 'Unable to save or load data. Please try again.' }, { status: 500 });
 }

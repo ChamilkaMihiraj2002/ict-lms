@@ -27,7 +27,7 @@ ict-lms/
 │   │   ├── providers/          # Application context providers
 │   │   └── ui/                 # Shared modal, Markdown and theme controls
 │   ├── server/
-│   │   ├── auth/               # JWT sessions, authorization and API errors
+│   │   ├── auth/               # Revocable sessions, authorization and API errors
 │   │   └── db/                 # Prisma client and PostgreSQL adapter
 │   ├── lib/                    # Shared formatting and Drive URL helpers
 │   ├── types/                  # Shared TypeScript domain contracts
