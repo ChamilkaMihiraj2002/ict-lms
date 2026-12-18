@@ -120,6 +120,7 @@ export default function ProfilePage() {
           </div>
 
           <button
+            type="button"
             onClick={handleLogout}
             className="px-4 py-2.5 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/30 text-rose-200 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0"
           >
@@ -132,7 +133,7 @@ export default function ProfilePage() {
         <h2 className="font-semibold">Change password</h2>
         <label className="block">Current password <input className="block border rounded px-3 py-2" name="currentPassword" type="password" autoComplete="current-password" required /></label>
         <label className="block">New password (at least 12 characters) <input className="block border rounded px-3 py-2" name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
-        <button disabled={loading} className="rounded bg-indigo-700 text-white px-4 py-2">Change password and sign out everywhere</button>
+        <button type="submit" disabled={loading} className="rounded bg-indigo-700 text-white px-4 py-2">Change password and sign out everywhere</button>
       </form>
 
       {message && (

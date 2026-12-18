@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
+import { isValidIdentity } from './identity.mjs';
 
 export function personalAdminIdentity(name, email) {
-  return typeof name === 'string' && Boolean(name.trim()) && name.length <= 100 &&
-    typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+  return isValidIdentity(name, email) &&
     !/^(admin(istrator)?|root|teacher|support|office|info)([+.@_-])/i.test(email);
 }
 
