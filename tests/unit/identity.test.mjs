@@ -1,7 +1,15 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { isValidIdentity } from '../../src/server/auth/identity.mjs';
 import { personalAdminIdentity } from '../../src/server/auth/mfa.mjs';
+import { passwordError } from '../../src/server/auth/password.mjs';
+
+test('password length uses code points for the minimum and UTF-8 bytes for the maximum', () => {
+  assert.ok(passwordError(null));
+  assert.ok(passwordError('🔑'.repeat(11)));
+  assert.equal(passwordError('🔑'.repeat(18)), null);
+  assert.ok(passwordError('🔑'.repeat(19)));
+});
 
 test('requires a name and a single @ with a dotted domain', () => {
   const address = 'maya+class@school.edu.lk';
