@@ -53,13 +53,27 @@ export default function ProfilePage() {
     finally { setLoading(false); }
   };
 
+  const changePassword = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(fields)) });
+      if (!res.ok) throw new Error((await res.json()).error);
+      logoutStoredUser();
+      router.replace(isAdmin ? '/login/admin' : '/login');
+      router.refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to change password.'); }
+    finally { setLoading(false); }
+  };
+
   const handleLogout = async () => {
     const res = await fetch('/api/auth/logout', { method: 'POST' });
     if (!res.ok) { setMessage('Unable to sign out. Please try again.'); return; }
-    logoutStoredUser(); router.push('/login'); router.refresh();
+    logoutStoredUser(); router.replace(isAdmin ? '/login/admin' : '/login'); router.refresh();
   };
 
-  const isAdmin = (user as any).role === 'ADMIN';
+  const isAdmin = user.role === 'ADMIN';
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -113,6 +127,13 @@ export default function ProfilePage() {
           </button>
         </div>
       </div>
+
+      <form onSubmit={changePassword} className="space-y-3 rounded-2xl border border-slate-300 p-5">
+        <h2 className="font-semibold">Change password</h2>
+        <label className="block">Current password <input className="block border rounded px-3 py-2" name="currentPassword" type="password" autoComplete="current-password" required /></label>
+        <label className="block">New password (at least 12 characters) <input className="block border rounded px-3 py-2" name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
+        <button disabled={loading} className="rounded bg-indigo-700 text-white px-4 py-2">Change password and sign out everywhere</button>
+      </form>
 
       {message && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">

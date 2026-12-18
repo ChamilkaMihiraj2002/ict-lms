@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { verifyJWT, COOKIE_NAME } from '@/server/auth/session';
+import { verifySession, COOKIE_NAME } from '@/server/auth/session';
 
 const PUBLIC_ROUTES = ['/login', '/register'];
 const PUBLIC_API_ROUTES = ['/api/auth/login', '/api/auth/register'];
@@ -14,8 +14,12 @@ export async function proxy(request: NextRequest) {
   }
 
   const token = request.cookies.get(COOKIE_NAME)?.value;
-  const payload = token ? await verifyJWT(token) : null;
-  const isAuthenticated = !!payload;
+  let payload;
+  try {
+    payload = token ? await verifySession(token) : null;
+  } catch {
+    return NextResponse.json({ error: 'Session service unavailable.' }, { status: 503 });
+  }
 
   const isAuthPage = PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
   const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/');
@@ -25,25 +29,25 @@ export async function proxy(request: NextRequest) {
   }
 
   // 1. If user is authenticated and tries to visit auth pages (/login, /register), redirect to home or admin
-  if (isAuthenticated && isAuthPage) {
+  if (payload && isAuthPage) {
     const targetUrl = payload.role === 'ADMIN' ? '/admin' : '/';
     return NextResponse.redirect(new URL(targetUrl, request.url));
   }
 
   // 2. If user is NOT authenticated and tries to visit a protected route or admin page
-  if (!isAuthenticated && !isAuthPage) {
+  if (!payload && !isAuthPage) {
     // For API routes (excluding public ones), return 401 JSON response
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Unauthorized. Valid JWT token required.' }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized. Valid session required.' }, { status: 401 });
     }
     // For page routes, redirect to login with callbackUrl
-    const loginUrl = new URL('/login', request.url);
+    const loginUrl = new URL(isAdminPage ? '/login/admin' : '/login', request.url);
     loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
   // 3. If user is authenticated but NOT an admin, and tries to access /admin
-  if (isAuthenticated && isAdminPage && payload.role !== 'ADMIN') {
+  if (payload && isAdminPage && payload.role !== 'ADMIN') {
     return NextResponse.redirect(new URL('/', request.url));
   }
 
