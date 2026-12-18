@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     const authError = apiError(error);
     if (authError) return authError;
     console.error('Create lesson error');
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to create lesson' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to create lesson' }, { status: 500 });
   }
 }
 
@@ -89,7 +89,7 @@ export async function PUT(request: Request) {
     const authError = apiError(error);
     if (authError) return authError;
     console.error('Update lesson error');
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to update lesson' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update lesson' }, { status: 500 });
   }
 }
 

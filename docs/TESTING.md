@@ -1,6 +1,8 @@
 # Testing the LMS
 
-`npm test` runs six unit tests for classroom validation, unsafe links, submission state, calendar encoding (including Sinhala), set-based quiz grading and malformed answers. Node.js 24+ runs TypeScript stripping without adding a test framework.
+Use the latest Node.js 24 release and run `npm ci` to install dependencies. Run `npm test` for the Vitest suite covering classroom validation, calendar encoding, quiz grading, authentication, account forms, administrator enrollment and API error handling. These tests use mocked database calls and do not need a running application or PostgreSQL.
+
+`npm run test:coverage` runs the same suite and writes `coverage/lcov.info`. GitHub Actions generates this report before the SonarQube scan. The local summary covers all source files. The pull request quality gate evaluates coverage on new code relative to the target branch.
 
 ## Isolated integration tests
 
