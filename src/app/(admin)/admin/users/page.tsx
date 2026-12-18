@@ -64,6 +64,8 @@ export default function AdminUsersPage() {
         setMessage('User role updated!');
         fetchUsers();
         setTimeout(() => setMessage(''), 3000);
+      } else {
+        setMessage((await res.json()).error);
       }
     } catch (e) {
       console.error(e);

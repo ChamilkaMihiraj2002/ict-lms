@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json(papers);
   } catch (error) {
-    console.error('Fetch papers API error:', error);
+    console.error('Fetch papers API error');
     return NextResponse.json({ error: 'Failed to fetch papers' }, { status: 500 });
   }
 }

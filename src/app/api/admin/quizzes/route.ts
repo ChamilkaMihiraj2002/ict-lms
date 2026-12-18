@@ -16,7 +16,7 @@ export async function GET() {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Fetch admin quizzes error:', error);
+    console.error('Fetch admin quizzes error');
     return NextResponse.json({ error: 'Failed to fetch quizzes' }, { status: 500 });
   }
 }
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Create quiz API error:', error);
+    console.error('Create quiz API error');
     return NextResponse.json({ error: 'Failed to create quiz' }, { status: 500 });
   }
 }
@@ -133,7 +133,7 @@ export async function PUT(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Update quiz API error:', error);
+    console.error('Update quiz API error');
     return NextResponse.json({ error: 'Failed to update quiz' }, { status: 500 });
   }
 }
@@ -156,7 +156,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Delete quiz error:', error);
+    console.error('Delete quiz error');
     return NextResponse.json({ error: 'Failed to delete quiz' }, { status: 500 });
   }
 }

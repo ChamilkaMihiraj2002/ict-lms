@@ -20,6 +20,9 @@ model User {
   id                 String       @id @default(uuid())
   name               String
   email              String       @unique
+  sessions           AuthSession[]
+  totpSecret         String?
+  lastTotpStep       Int?
   password           String
   role               Role         @default(STUDENT)
   grade              Int          @default(10)
@@ -185,4 +188,30 @@ model Submission {
 
   @@unique([itemId, userId])
   @@index([userId])
+}
+
+model AuthSession {
+  digest String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminMfa Boolean
+  expiresAt DateTime
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginBucket {
+  key String @id
+  attempts Int
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model AuthAudit {
+  id Int @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  flow String
+  event String
+  subject String
+  source String?
 }

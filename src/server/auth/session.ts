@@ -1,55 +1,45 @@
-import { SignJWT, jwtVerify } from 'jose';
+import { createHash, randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '@/server/db/prisma';
 
 export const COOKIE_NAME = 'ict_lms_token';
+const lifetime = 7 * 86400;
+const flags = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
+export const tokenDigest = (token: string) => createHash('sha256').update(token).digest('hex');
 
-function jwtSecret() {
-  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured');
-  return new TextEncoder().encode(process.env.JWT_SECRET);
+export async function issueSession(tx: Prisma.TransactionClient, userId: string, adminMfa: boolean, event: 'register' | 'login') {
+  const token = randomBytes(32).toString('hex');
+  const expires = new Date(Date.now() + lifetime * 1000);
+  await tx.authSession.create({ data: { digest: tokenDigest(token), userId, adminMfa, expiresAt: expires } });
+  await tx.authAudit.create({ data: { flow: 'F07', event, subject: userId } });
+  return { token, expires };
 }
 
-export interface JWTPayload {
-  userId: string;
-  email: string;
-  name: string;
-  role: string;
-  grade?: number;
-  [key: string]: any;
+export function sessionResponse(user: object, session: { token: string, expires: Date }) {
+  const response = NextResponse.json({ success: true, user });
+  response.cookies.set(COOKIE_NAME, session.token, { ...flags, expires: session.expires, maxAge: lifetime });
+  return response;
 }
 
-/**
- * Sign a new JWT token with the given payload
- */
-export async function createJWT(payload: JWTPayload, expiresIn: string = '7d'): Promise<string> {
-  return new SignJWT({ ...payload })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime(expiresIn)
-    .sign(jwtSecret());
+export function clearedSessionResponse() {
+  const response = NextResponse.json({ success: true });
+  response.cookies.set(COOKIE_NAME, '', { ...flags, expires: new Date(0), maxAge: 0 });
+  return response;
 }
 
-/**
- * Verify a JWT token string
- */
-export async function verifyJWT(token: string): Promise<JWTPayload | null> {
-  try {
-    const { payload } = await jwtVerify(token, jwtSecret(), { algorithms: ['HS256'] });
-    return payload as unknown as JWTPayload;
-  } catch (err) {
-    return null;
-  }
+export async function verifySession(token: string) {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const session = await prisma.authSession.findUnique({
+    where: { digest: tokenDigest(token) },
+    select: { userId: true, expiresAt: true, adminMfa: true, user: { select: { role: true } } },
+  });
+  if (!session || session.expiresAt <= new Date() || (session.user.role === 'ADMIN' && !session.adminMfa)) return null;
+  return { userId: session.userId, role: session.user.role, adminMfa: session.adminMfa };
 }
 
-/**
- * Get current session payload from cookies in server components or API routes
- */
-export async function getAuthSession(): Promise<JWTPayload | null> {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get(COOKIE_NAME)?.value;
-    if (!token) return null;
-    return await verifyJWT(token);
-  } catch (err) {
-    return null;
-  }
+export async function getAuthSession() {
+  const token = (await cookies()).get(COOKIE_NAME)?.value;
+  return token ? verifySession(token) : null;
 }

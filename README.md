@@ -30,15 +30,27 @@ To load the English and Sinhala demo content into your development database, run
 ALLOW_DEMO_SEED=true npm run db:seed
 ```
 
-At `/login`, use `alex.ict@school.lk` with `password123` for the student view or `admin@ict.lk` with `adminpassword123` for the teacher view. Seeding resets the demo accounts’ passwords and grants the demo admin account the admin role.
+Register a personal student account at `/register`. Seeded student records use random credentials. The seed preserves existing passwords.
 
-To create your first teacher account, set `LMS_ADMIN_EMAIL`, `LMS_ADMIN_PASSWORD` and optionally `LMS_ADMIN_NAME` in your local environment, then run:
+### Administrator enrollment
+
+Verify the person's identity and individual mailbox before granting access. Set `LMS_ADMIN_NAME`, `LMS_ADMIN_EMAIL`, and `LMS_ADMIN_PASSWORD` in a private environment. Generate a unique 32-character Base32 secret in a password manager and supply it as `LMS_ADMIN_TOTP_SECRET`. Enroll that secret in the owner's authenticator using six digits, SHA-1 and a 30-second interval. Run the CLI with the same database and `JWT_SECRET` as the server, then clear the provisioning variables.
 
 ```sh
 node scripts/create-admin.mjs
 ```
 
-The command creates a new account only. It does not replace passwords or promote existing users. Students register at `/register`; teachers can adjust their grade and medium afterward. Login no longer creates an administrator from an arbitrary password.
+For a verified existing user, supply their exact stored name and email, then run `node scripts/create-admin.mjs --enroll-existing`. This grants administrator access, preserves their password, invalidates their sessions and requires a previously unenrolled account. Legacy administrators need enrollment before signing in. The migration demotes the known shared seed administrator and invalidates its published credential. Review other historical administrators against the staff roster before enrollment.
+
+### Authentication operations
+
+Serve the application over HTTPS. Configure `AUTH_CLIENT_IP_HEADER` with the single-address header overwritten by your trusted reverse proxy (for example `x-real-ip`) and restrict direct access to the app. Missing or invalid addresses share one conservative bucket. Five failed attempts per normalized email or thirty per IP consume the 15-minute allowance. Successful attempts return their reserved slots.
+
+Sessions last seven days. Logout revokes the current session. Changing a password in Profile signs out every device. Upgrade invalidates previously issued JWTs. Keep `JWT_SECRET` stable and backed up because it protects the encrypted authenticator seeds and pseudonymous throttle keys.
+
+The PostgreSQL `AuthAudit` table receives Process 5.0 events. F08 records a failed or blocked attempt with keyed account and IP identifiers. F07 records registration, sign-in, logout and password change with the internal account ID. Include this table in audit retention and remove expired `AuthSession` and `LoginBucket` rows during routine database maintenance.
+
+The offline password blocklist contains SHA-256 digests of eligible entries (at least 12 characters) in the SecLists RockYou-75 breach subset and 10k common-password snapshot, supplemented with common variants. Refresh from the [RockYou subset](https://github.com/danielmiessler/SecLists/blob/master/Passwords/Leaked-Databases/rockyou-75.txt) and [common-password list](https://github.com/danielmiessler/SecLists/blob/master/Passwords/Common-Credentials/10k-most-common.txt).
 
 ## Classroom workflow
 
