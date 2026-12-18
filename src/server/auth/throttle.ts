@@ -12,7 +12,7 @@ export function loginKeys(request: Request, email: string) {
   // Set this only behind an ingress that overwrites this header on every request.
   const header = process.env.AUTH_CLIENT_IP_HEADER;
   const ip = header && request.headers.get(header)?.trim();
-  const address = ip && isIP(ip) ? (isIP(ip) === 6 ? new URL('http://[' + ip + ']').hostname : ip) : 'unknown';
+  const address = ip && isIP(ip) ? (isIP(ip) === 6 ? new URL('https://[' + ip + ']').hostname : ip) : 'unknown';
   return { account: key('account', email), ip: key('ip', address) };
 }
 
