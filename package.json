@@ -8,12 +8,9 @@
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",
-<<<<<<< HEAD
-    "test": "node --experimental-strip-types --test tests/unit/*.test.mjs",
-=======
     "test": "vitest run",
+    "test:unit": "node --experimental-strip-types --test tests/unit/*.test.mjs",
     "test:coverage": "vitest run --coverage",
->>>>>>> 40b83e3a1f823b61b4cc6c8fa99c300516d5e59e
     "test:integration": "node tests/integration/lms.mjs",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed"

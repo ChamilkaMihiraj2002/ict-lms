@@ -189,7 +189,6 @@ model Submission {
   @@index([userId])
 }
 
-<<<<<<< HEAD
 model AuditEvent {
   id           String   @id @default(uuid())
   actorId      String?
@@ -207,42 +206,44 @@ model AuditEvent {
 }
 
 model Incident {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   type        String
   severity    String
-  status      String   @default("OPEN")
+  status      String    @default("OPEN")
   title       String
   details     Json?
-  evidenceIds String[] @default([])
-  createdAt   DateTime @default(now())
+  evidenceIds String[]  @default([])
+  createdAt   DateTime  @default(now())
   resolvedAt  DateTime?
 
   @@index([status, createdAt])
   @@index([type, createdAt])
-=======
+}
+
 model AuthSession {
-  digest String @id
-  userId String
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  adminMfa Boolean
+  digest    String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminMfa  Boolean
   expiresAt DateTime
+
   @@index([userId])
   @@index([expiresAt])
 }
 
 model LoginBucket {
-  key String @id
-  attempts Int
+  key       String   @id
+  attempts  Int
   expiresAt DateTime
+
   @@index([expiresAt])
 }
 
 model AuthAudit {
-  id Int @id @default(autoincrement())
+  id        Int      @id @default(autoincrement())
   createdAt DateTime @default(now())
-  flow String
-  event String
-  subject String
-  source String?
->>>>>>> 40b83e3a1f823b61b4cc6c8fa99c300516d5e59e
+  flow      String
+  event     String
+  subject   String
+  source    String?
 }

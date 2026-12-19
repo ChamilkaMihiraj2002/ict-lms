@@ -23,6 +23,8 @@ vi.mock('@/server/db/prisma', () => ({
     $queryRaw: vi.fn(),
     authSession: { create: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
     authAudit: { create: vi.fn() },
+    auditEvent: { create: vi.fn(), findMany: vi.fn() },
+    incident: { findFirst: vi.fn(), create: vi.fn() },
     loginBucket: { updateMany: vi.fn() },
     user: {
       findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(),
@@ -46,6 +48,9 @@ beforeEach(() => {
   vi.stubEnv('AUTH_CLIENT_IP_HEADER', undefined);
   cookies.mockResolvedValue(new Map());
   prisma.$transaction.mockImplementation(run => run(prisma));
+  prisma.auditEvent.create.mockResolvedValue({ id: 'audit-1' });
+  prisma.auditEvent.findMany.mockResolvedValue([]);
+  prisma.incident.findFirst.mockResolvedValue(null);
   prisma.user.findMany.mockResolvedValue([{ ...student, password: hash, totpSecret: null }]);
 });
 
