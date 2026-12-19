@@ -1,6 +1,7 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function GET() {
   try {
@@ -30,7 +31,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { userId, grade, medium, role } = await request.json();
 
     if (!userId) {
@@ -45,7 +46,7 @@ export async function PATCH(request: Request) {
     const updated = await prisma.user.update({
       where: { id: userId },
       data: {
-        ...(grade !== undefined && { grade: parseInt(String(grade), 10) }),
+        ...(grade !== undefined && { grade: Number.parseInt(String(grade), 10) }),
         ...(medium !== undefined && { medium }),
         ...(role !== undefined && { role }),
       },
@@ -61,6 +62,16 @@ export async function PATCH(request: Request) {
       },
     });
 
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'UPDATE_USER',
+      outcome: 'SUCCESS',
+      resourceType: 'USER',
+      resourceId: updated.id,
+      details: { grade, medium, role },
+    });
+
     return NextResponse.json(updated);
   } catch (error) {
     const authError = apiError(error);
@@ -72,7 +83,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('id');
 
@@ -82,6 +93,15 @@ export async function DELETE(request: Request) {
 
     await prisma.user.delete({
       where: { id: userId },
+    });
+
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_USER',
+      outcome: 'SUCCESS',
+      resourceType: 'USER',
+      resourceId: userId,
     });
 
     return NextResponse.json({ success: true });

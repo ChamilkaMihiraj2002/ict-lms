@@ -1,6 +1,7 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function GET() {
   try {
@@ -23,7 +24,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const body = await request.json();
     const {
       courseId,
@@ -66,6 +67,15 @@ export async function POST(request: Request) {
         questions: true,
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'CREATE_QUIZ',
+      outcome: 'SUCCESS',
+      resourceType: 'QUIZ',
+      resourceId: quiz.id,
+      details: { title: quiz.title, grade: quiz.grade, medium: quiz.medium },
+    });
 
     return NextResponse.json(quiz);
   } catch (error) {
@@ -78,7 +88,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const body = await request.json();
     const {
       id,
@@ -128,6 +138,15 @@ export async function PUT(request: Request) {
         questions: true,
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'UPDATE_QUIZ',
+      outcome: 'SUCCESS',
+      resourceType: 'QUIZ',
+      resourceId: updated.id,
+      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
+    });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -140,7 +159,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -150,6 +169,14 @@ export async function DELETE(request: Request) {
 
     await prisma.quiz.delete({
       where: { id },
+    });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_QUIZ',
+      outcome: 'SUCCESS',
+      resourceType: 'QUIZ',
+      resourceId: id,
     });
 
     return NextResponse.json({ success: true });

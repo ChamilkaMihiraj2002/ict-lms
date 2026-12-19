@@ -1,10 +1,11 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function POST(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { moduleId, title, order = 1, durationMinutes = 15, sections, subLessons } = await request.json();
 
     if (!moduleId || !title) {
@@ -35,6 +36,15 @@ export async function POST(request: Request) {
         } : {})
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'CREATE_LESSON',
+      outcome: 'SUCCESS',
+      resourceType: 'LESSON',
+      resourceId: lesson.id,
+      details: { moduleId, title, publication: 'CREATED' },
+    });
 
     return NextResponse.json(lesson);
   } catch (error) {
@@ -47,7 +57,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { id, title, order, durationMinutes, sections, subLessons } = await request.json();
 
     if (!id || !title) {
@@ -83,6 +93,15 @@ export async function PUT(request: Request) {
         } : {})
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'UPDATE_LESSON',
+      outcome: 'SUCCESS',
+      resourceType: 'LESSON',
+      resourceId: updated.id,
+      details: { title: updated.title, publication: 'UPDATED' },
+    });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -95,7 +114,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -105,6 +124,14 @@ export async function DELETE(request: Request) {
 
     await prisma.lesson.delete({
       where: { id },
+    });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_LESSON',
+      outcome: 'SUCCESS',
+      resourceType: 'LESSON',
+      resourceId: id,
     });
 
     return NextResponse.json({ success: true });

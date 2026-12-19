@@ -1,6 +1,7 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function GET() {
   try {
@@ -19,7 +20,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
 
     if (!title || !grade || !driveUrl) {
@@ -39,6 +40,15 @@ export async function POST(request: Request) {
         description,
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'CREATE_PAPER',
+      outcome: 'SUCCESS',
+      resourceType: 'PAPER',
+      resourceId: paper.id,
+      details: { title: paper.title, grade: paper.grade, medium: paper.medium },
+    });
 
     return NextResponse.json(paper);
   } catch (error) {
@@ -51,7 +61,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { id, title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
 
     if (!id || !title || !grade || !driveUrl) {
@@ -72,6 +82,15 @@ export async function PUT(request: Request) {
         description,
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'UPDATE_PAPER',
+      outcome: 'SUCCESS',
+      resourceType: 'PAPER',
+      resourceId: updated.id,
+      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
+    });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -84,7 +103,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -94,6 +113,14 @@ export async function DELETE(request: Request) {
 
     await prisma.paper.delete({
       where: { id },
+    });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_PAPER',
+      outcome: 'SUCCESS',
+      resourceType: 'PAPER',
+      resourceId: id,
     });
 
     return NextResponse.json({ success: true });

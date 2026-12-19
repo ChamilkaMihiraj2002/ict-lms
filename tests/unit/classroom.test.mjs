@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateItem, safeWebUrl, submissionStatus, calendarFile } from '../../src/features/classroom/lib/classroom.ts';
 import { gradeQuiz } from '../../src/features/quizzes/lib/grading.ts';
+import { redact } from '../../src/server/audit/redaction.ts';
 
 const assignment = { kind: 'ASSIGNMENT', title: 'Build a page', description: 'Use semantic HTML.', grade: 10, medium: 'ENGLISH', dueAt: '2026-09-12T10:00:00Z', maxPoints: 50 };
 test('validates cohorts, marks, dates and required instructions', () => {
@@ -45,4 +46,17 @@ test('quiz grading compares sets and handles missing answers without mutation', 
 test('quiz grading rejects forged, duplicate and malformed selections', () => {
   for (const answers of [null, [], { bogus: [0] }, { q1: [0, 0] }, { q1: [99] }, { q1: ['0'] }, { q2: [0, 1] }, { q1: '0' }]) assert.throws(() => gradeQuiz(questions, answers, 70));
   assert.throws(() => gradeQuiz([], {}, 70));
+});
+
+test('audit redaction removes passwords, tokens, cookies and nested credentials', () => {
+  const redacted = redact({
+    password: 'secret-password',
+    passwordHash: 'hash',
+    accessToken: 'jwt',
+    refresh_token: 'refresh',
+    authorization: 'Bearer secret',
+    cookie: 'session=secret',
+    nested: { clientSecret: 'secret', outcome: 'FAILURE' },
+  });
+  assert.deepEqual(redacted, { nested: { outcome: 'FAILURE' } });
 });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
 import bcrypt from 'bcryptjs';
 import { createJWT, COOKIE_NAME } from '@/server/auth/session';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function POST(request: Request) {
   try {
@@ -16,12 +17,25 @@ export async function POST(request: Request) {
     });
 
     if (!user) {
+      await writeAuditEvent({
+        category: 'AUTHENTICATION',
+        action: 'LOGIN',
+        outcome: 'FAILURE',
+        details: { reason: 'INVALID_CREDENTIALS' },
+      });
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
 
     if (!isPasswordValid) {
+      await writeAuditEvent({
+        actorId: user.id,
+        category: 'AUTHENTICATION',
+        action: 'LOGIN',
+        outcome: 'FAILURE',
+        details: { reason: 'INVALID_CREDENTIALS' },
+      });
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
@@ -41,6 +55,15 @@ export async function POST(request: Request) {
       sameSite: 'lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60, // 7 days
+    });
+
+    await writeAuditEvent({
+      actorId: user.id,
+      category: 'AUTHENTICATION',
+      action: 'LOGIN',
+      outcome: 'SUCCESS',
+      resourceType: 'USER',
+      resourceId: user.id,
     });
 
     return response;

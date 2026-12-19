@@ -1,6 +1,7 @@
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export async function GET() {
   try {
@@ -27,7 +28,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { title, grade, medium = 'ENGLISH', category, description, iconName = 'BookOpen', bannerGradient = 'from-blue-600 to-cyan-500' } = await request.json();
 
     if (!title || !grade || !category || !description) {
@@ -55,6 +56,15 @@ export async function POST(request: Request) {
         modules: true
       }
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'CREATE_COURSE',
+      outcome: 'SUCCESS',
+      resourceType: 'COURSE',
+      resourceId: course.id,
+      details: { title: course.title, grade: course.grade, medium: course.medium },
+    });
 
     return NextResponse.json(course);
   } catch (error) {
@@ -67,7 +77,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { id, title, grade, medium = 'ENGLISH', category, description, iconName, bannerGradient } = await request.json();
 
     if (!id || !title || !grade || !category || !description) {
@@ -86,6 +96,15 @@ export async function PUT(request: Request) {
         ...(bannerGradient ? { bannerGradient } : {}),
       },
     });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'UPDATE_COURSE',
+      outcome: 'SUCCESS',
+      resourceType: 'COURSE',
+      resourceId: updated.id,
+      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
+    });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -98,7 +117,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireUser('ADMIN');
+    const actor = await requireUser('ADMIN');
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -108,6 +127,14 @@ export async function DELETE(request: Request) {
 
     await prisma.course.delete({
       where: { id },
+    });
+    await writeAuditEvent({
+      actorId: actor.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_COURSE',
+      outcome: 'SUCCESS',
+      resourceType: 'COURSE',
+      resourceId: id,
     });
 
     return NextResponse.json({ success: true });

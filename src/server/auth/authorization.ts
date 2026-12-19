@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthSession } from '@/server/auth/session';
 import { prisma } from '@/server/db/prisma';
+import { writeAuditEvent } from '@/server/audit/audit';
 
 export class ApiError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -13,10 +14,37 @@ export const publicUserSelect = {
 
 export async function requireUser(role?: 'ADMIN' | 'STUDENT') {
   const session = await getAuthSession();
-  if (!session) throw new ApiError('Please sign in to continue.', 401);
+  if (!session) {
+    await writeAuditEvent({
+      category: 'AUTHORIZATION',
+      action: 'ACCESS',
+      outcome: 'DENIED',
+      details: { reason: 'NOT_AUTHENTICATED' },
+    });
+    throw new ApiError('Please sign in to continue.', 401);
+  }
   const user = await prisma.user.findUnique({ where: { id: session.userId }, select: publicUserSelect });
-  if (!user) throw new ApiError('Your account is no longer available.', 401);
-  if (role && user.role !== role) throw new ApiError('You do not have access to this action.', 403);
+  if (!user) {
+    await writeAuditEvent({
+      actorId: session.userId,
+      category: 'AUTHORIZATION',
+      action: 'ACCESS',
+      outcome: 'DENIED',
+      details: { reason: 'SESSION_USER_NOT_FOUND' },
+    });
+    throw new ApiError('Your account is no longer available.', 401);
+  }
+  if (role && user.role !== role) {
+    await writeAuditEvent({
+      actorId: user.id,
+      category: 'AUTHORIZATION',
+      action: 'ACCESS',
+      outcome: 'DENIED',
+      resourceType: 'ADMIN_ROUTE',
+      details: { requiredRole: role, actualRole: user.role },
+    });
+    throw new ApiError('You do not have access to this action.', 403);
+  }
   return user;
 }
 
