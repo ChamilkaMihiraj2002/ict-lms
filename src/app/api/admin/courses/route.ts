@@ -21,7 +21,7 @@ export async function GET() {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Admin fetch courses error:', error);
+    console.error('Admin fetch courses error');
     return NextResponse.json({ error: 'Failed to fetch courses' }, { status: 500 });
   }
 }
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Create course error:', error);
+    console.error('Create course error');
     return NextResponse.json({ error: 'Failed to create course' }, { status: 500 });
   }
 }
@@ -110,7 +110,7 @@ export async function PUT(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Update course error:', error);
+    console.error('Update course error');
     return NextResponse.json({ error: 'Failed to update course' }, { status: 500 });
   }
 }
@@ -141,7 +141,7 @@ export async function DELETE(request: Request) {
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
-    console.error('Delete course error:', error);
+    console.error('Delete course error');
     return NextResponse.json({ error: 'Failed to delete course' }, { status: 500 });
   }
 }

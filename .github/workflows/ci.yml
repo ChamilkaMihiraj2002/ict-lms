@@ -28,8 +28,10 @@ jobs:
     - name: Run Linter
       run: npm run lint
       
-    - name: Test validation and grading
-      run: npm test
+    - name: Run tests and generate coverage for SonarQube
+      run: |
+        npm run test:coverage
+        test -s coverage/lcov.info
 
     - name: Build Next.js App
       run: npm run build

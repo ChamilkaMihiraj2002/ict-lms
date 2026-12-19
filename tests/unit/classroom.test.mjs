@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { validateItem, safeWebUrl, submissionStatus, calendarFile } from '../../src/features/classroom/lib/classroom.ts';
 import { gradeQuiz } from '../../src/features/quizzes/lib/grading.ts';

@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
@@ -12,33 +13,14 @@ async function main() {
   if (process.env.ALLOW_DEMO_SEED !== 'true' || process.env.NODE_ENV === 'production') throw new Error('Demo seeding requires ALLOW_DEMO_SEED=true in a development database.');
   console.log('Seeding NeonDB PostgreSQL database with English & Sinhala medium content & Papers...');
 
-  const hashedAdminPassword = await bcrypt.hash('adminpassword123', 10);
-  const hashedStudentPassword = await bcrypt.hash('password123', 10);
-
-  // Admin User
-  await prisma.user.upsert({
-    where: { email: 'admin@ict.lk' },
-    update: { password: hashedAdminPassword, role: 'ADMIN' },
-    create: {
-      name: 'System Admin',
-      email: 'admin@ict.lk',
-      password: hashedAdminPassword,
-      role: 'ADMIN',
-      grade: 13,
-      medium: 'ENGLISH',
-      points: 1000,
-      streakDays: 30,
-    },
-  });
-
   // Default Student User (English Medium)
   await prisma.user.upsert({
     where: { email: 'alex.ict@school.lk' },
-    update: { password: hashedStudentPassword },
+    update: {},
     create: {
       name: 'Alex Perera',
       email: 'alex.ict@school.lk',
-      password: hashedStudentPassword,
+      password: await bcrypt.hash(randomBytes(32).toString('hex'), 12),
       role: 'STUDENT',
       grade: 10,
       medium: 'ENGLISH',
@@ -50,11 +32,11 @@ async function main() {
   // Sinhala Medium Student User
   await prisma.user.upsert({
     where: { email: 'kavindya.si@school.lk' },
-    update: { password: hashedStudentPassword },
+    update: {},
     create: {
       name: 'Imashi Kavindya',
       email: 'kavindya.si@school.lk',
-      password: hashedStudentPassword,
+      password: await bcrypt.hash(randomBytes(32).toString('hex'), 12),
       role: 'STUDENT',
       grade: 10,
       medium: 'SINHALA',
@@ -235,8 +217,8 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error('Seeding error:', e);
+  .catch(() => {
+    console.error('Seeding failed.');
     process.exit(1);
   })
   .finally(async () => {
