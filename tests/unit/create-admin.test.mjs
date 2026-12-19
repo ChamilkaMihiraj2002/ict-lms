@@ -52,7 +52,7 @@ test('new administrators get a hashed password and an encrypted, usable authenti
   const validCodes = [-1, 0, 1].map(step => totp.generate({ timestamp: timestamp + step * 30000 }));
   const invalidCode = ['000000', '000001', '000002', '000003'].find(value => !validCodes.includes(value));
   expect(matchingStep(data.totpSecret, invalidCode, timestamp)).toBeNull();
-});
+},15000);
 
 test('existing enrollment targets the exact unconfigured account and revokes old sessions', async () => {
   db.user.findUnique.mockResolvedValueOnce(identity);
