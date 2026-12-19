@@ -1,11 +1,13 @@
+
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
-import { writeAuditEvent } from '@/server/audit/audit';
+import { writeAdminAuditEvent } from '@/server/audit/audit';
 
 export async function GET() {
   try {
     await requireUser('ADMIN');
+
     const quizzes = await prisma.quiz.findMany({
       include: {
         course: true,
@@ -13,12 +15,17 @@ export async function GET() {
       },
       orderBy: { id: 'desc' },
     });
+
     return NextResponse.json(quizzes);
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Fetch admin quizzes error');
-    return NextResponse.json({ error: 'Failed to fetch quizzes' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to fetch quizzes' },
+      { status: 500 }
+    );
   }
 }
 
@@ -26,6 +33,7 @@ export async function POST(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
     const body = await request.json();
+
     const {
       courseId,
       title,
@@ -67,22 +75,29 @@ export async function POST(request: Request) {
         questions: true,
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'CREATE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: quiz.id,
-      details: { title: quiz.title, grade: quiz.grade, medium: quiz.medium },
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'CREATE_QUIZ',
+      'QUIZ',
+      quiz.id,
+      {
+        title: quiz.title,
+        grade: quiz.grade,
+        medium: quiz.medium,
+      }
+    );
 
     return NextResponse.json(quiz);
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Create quiz API error');
-    return NextResponse.json({ error: 'Failed to create quiz' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to create quiz' },
+      { status: 500 }
+    );
   }
 }
 
@@ -90,6 +105,7 @@ export async function PUT(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
     const body = await request.json();
+
     const {
       id,
       courseId,
@@ -138,52 +154,66 @@ export async function PUT(request: Request) {
         questions: true,
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'UPDATE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: updated.id,
-      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'UPDATE_QUIZ',
+      'QUIZ',
+      updated.id,
+      {
+        grade: updated.grade,
+        medium: updated.medium,
+        title: updated.title,
+      }
+    );
 
     return NextResponse.json(updated);
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Update quiz API error');
-    return NextResponse.json({ error: 'Failed to update quiz' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to update quiz' },
+      { status: 500 }
+    );
   }
 }
 
 export async function DELETE(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
     if (!id) {
-      return NextResponse.json({ error: 'Quiz ID is required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Quiz ID is required' },
+        { status: 400 }
+      );
     }
 
     await prisma.quiz.delete({
       where: { id },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'DELETE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: id,
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'DELETE_QUIZ',
+      'QUIZ',
+      id
+    );
 
     return NextResponse.json({ success: true });
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Delete quiz error');
-    return NextResponse.json({ error: 'Failed to delete quiz' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to delete quiz' },
+      { status: 500 }
+    );
   }
 }

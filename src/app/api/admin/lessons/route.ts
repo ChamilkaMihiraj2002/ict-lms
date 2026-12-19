@@ -1,15 +1,27 @@
+
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
-import { writeAuditEvent } from '@/server/audit/audit';
+import { writeAdminAuditEvent } from '@/server/audit/audit';
 
 export async function POST(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
-    const { moduleId, title, order = 1, durationMinutes = 15, sections, subLessons } = await request.json();
+
+    const {
+      moduleId,
+      title,
+      order = 1,
+      durationMinutes = 15,
+      sections,
+      subLessons,
+    } = await request.json();
 
     if (!moduleId || !title) {
-      return NextResponse.json({ error: 'moduleId and title are required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'moduleId and title are required' },
+        { status: 400 }
+      );
     }
 
     const lesson = await prisma.lesson.create({
@@ -26,47 +38,79 @@ export async function POST(request: Request) {
               content: sl.content,
               order: sl.order || 1,
               videos: {
-                create: (sl.videos || []).map((v: any, vIdx: number) => ({ title: v.title, youtubeUrl: v.youtubeUrl, order: v.order || vIdx + 1 }))
+                create: (sl.videos || []).map(
+                  (v: any, vIdx: number) => ({
+                    title: v.title,
+                    youtubeUrl: v.youtubeUrl,
+                    order: v.order || vIdx + 1,
+                  })
+                ),
               },
               pdfs: {
-                create: (sl.pdfs || []).map((p: any, pIdx: number) => ({ title: p.title, pdfUrl: p.pdfUrl, order: p.order || pIdx + 1 }))
-              }
-            }))
-          }
-        } : {})
+                create: (sl.pdfs || []).map(
+                  (p: any, pIdx: number) => ({
+                    title: p.title,
+                    pdfUrl: p.pdfUrl,
+                    order: p.order || pIdx + 1,
+                  })
+                ),
+              },
+            })),
+          },
+        } : {}),
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'CREATE_LESSON',
-      outcome: 'SUCCESS',
-      resourceType: 'LESSON',
-      resourceId: lesson.id,
-      details: { moduleId, title, publication: 'CREATED' },
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'CREATE_LESSON',
+      'LESSON',
+      lesson.id,
+      {
+        moduleId,
+        title,
+        publication: 'CREATED',
+      }
+    );
 
     return NextResponse.json(lesson);
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Create lesson error');
-    return NextResponse.json({ error: 'Failed to create lesson' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to create lesson' },
+      { status: 500 }
+    );
   }
 }
 
 export async function PUT(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
-    const { id, title, order, durationMinutes, sections, subLessons } = await request.json();
+
+    const {
+      id,
+      title,
+      order,
+      durationMinutes,
+      sections,
+      subLessons,
+    } = await request.json();
 
     if (!id || !title) {
-      return NextResponse.json({ error: 'Lesson ID and title are required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Lesson ID and title are required' },
+        { status: 400 }
+      );
     }
 
     if (subLessons !== undefined) {
       // Delete existing sub-lessons to cleanly replace them
-      await prisma.subLesson.deleteMany({ where: { lessonId: id } });
+      await prisma.subLesson.deleteMany({
+        where: { lessonId: id },
+      });
     }
 
     const updated = await prisma.lesson.update({
@@ -74,7 +118,9 @@ export async function PUT(request: Request) {
       data: {
         title,
         ...(order !== undefined ? { order: parseInt(String(order), 10) } : {}),
-        ...(durationMinutes !== undefined ? { durationMinutes: parseInt(String(durationMinutes), 10) } : {}),
+        ...(durationMinutes !== undefined
+          ? { durationMinutes: parseInt(String(durationMinutes), 10) }
+          : {}),
         ...(sections !== undefined ? { sections } : {}),
         ...(subLessons !== undefined ? {
           subLessons: {
@@ -83,62 +129,87 @@ export async function PUT(request: Request) {
               content: sl.content,
               order: sl.order || 1,
               videos: {
-                create: (sl.videos || []).map((v: any, vIdx: number) => ({ title: v.title, youtubeUrl: v.youtubeUrl, order: v.order || vIdx + 1 }))
+                create: (sl.videos || []).map(
+                  (v: any, vIdx: number) => ({
+                    title: v.title,
+                    youtubeUrl: v.youtubeUrl,
+                    order: v.order || vIdx + 1,
+                  })
+                ),
               },
               pdfs: {
-                create: (sl.pdfs || []).map((p: any, pIdx: number) => ({ title: p.title, pdfUrl: p.pdfUrl, order: p.order || pIdx + 1 }))
-              }
-            }))
-          }
-        } : {})
+                create: (sl.pdfs || []).map(
+                  (p: any, pIdx: number) => ({
+                    title: p.title,
+                    pdfUrl: p.pdfUrl,
+                    order: p.order || pIdx + 1,
+                  })
+                ),
+              },
+            })),
+          },
+        } : {}),
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'UPDATE_LESSON',
-      outcome: 'SUCCESS',
-      resourceType: 'LESSON',
-      resourceId: updated.id,
-      details: { title: updated.title, publication: 'UPDATED' },
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'UPDATE_LESSON',
+      'LESSON',
+      updated.id,
+      {
+        title: updated.title,
+        publication: 'UPDATED',
+      }
+    );
 
     return NextResponse.json(updated);
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Update lesson error');
-    return NextResponse.json({ error: 'Failed to update lesson' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to update lesson' },
+      { status: 500 }
+    );
   }
 }
 
 export async function DELETE(request: Request) {
   try {
     const actor = await requireUser('ADMIN');
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
     if (!id) {
-      return NextResponse.json({ error: 'Lesson ID is required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Lesson ID is required' },
+        { status: 400 }
+      );
     }
 
     await prisma.lesson.delete({
       where: { id },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'DELETE_LESSON',
-      outcome: 'SUCCESS',
-      resourceType: 'LESSON',
-      resourceId: id,
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      'DELETE_LESSON',
+      'LESSON',
+      id
+    );
 
     return NextResponse.json({ success: true });
   } catch (error) {
     const authError = apiError(error);
     if (authError) return authError;
+
     console.error('Delete lesson error');
-    return NextResponse.json({ error: 'Failed to delete lesson' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to delete lesson' },
+      { status: 500 }
+    );
   }
 }
