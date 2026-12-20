@@ -15,7 +15,7 @@ vi.mock('@/server/db/prisma', () => ({
 }));
 
 import { prisma } from '@/server/db/prisma';
-import { writeAuditEvent } from '@/server/audit/audit';
+import { writeAdminAuditEvent, writeAuditEvent } from '@/server/audit/audit';
 import { redact } from '@/server/audit/redaction';
 
 describe('Audit event service - R5', () => {
@@ -61,6 +61,27 @@ describe('Audit event service - R5', () => {
           changedRole: 'ADMIN',
           reason: 'Role update',
         },
+      },
+    });
+  });
+
+  it('records admin audit events with the standard success category', async () => {
+    await writeAdminAuditEvent(
+      'admin-1',
+      'DELETE_COURSE',
+      'COURSE',
+      'course-1'
+    );
+
+    expect(prisma.auditEvent.create).toHaveBeenCalledWith({
+      data: {
+        actorId: 'admin-1',
+        category: 'ADMINISTRATION',
+        action: 'DELETE_COURSE',
+        outcome: 'SUCCESS',
+        resourceType: 'COURSE',
+        resourceId: 'course-1',
+        details: undefined,
       },
     });
   });
