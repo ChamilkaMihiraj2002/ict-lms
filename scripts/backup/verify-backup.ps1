@@ -40,7 +40,7 @@ foreach ($File in $EncryptedFiles) {
     Write-Host "Enter the encryption password when 7-Zip prompts."
 
     # Test the encrypted archive.
-    & $SevenZip t -p $File.FullName
+    & $SevenZip t $File.FullName
 
     if ($LASTEXITCODE -ne 0) {
         throw "Archive verification failed: $($File.Name)"
