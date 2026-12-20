@@ -6,6 +6,7 @@ import {
   parseAdminInteger,
   normalizeAdminMedium,
   handleAdminRouteError,
+  handleAdminDeleteRequest,
   buildQuizQuestionsData,
 } from '@/server/admin/route-helpers';
 
@@ -165,36 +166,12 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireAdminActor();
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Quiz ID is required' },
-        { status: 400 }
-      );
-    }
-
-    await prisma.quiz.delete({
-      where: { id },
-    });
-
-    await writeAdminAuditEvent(
-      actor.id,
-      'DELETE_QUIZ',
-      'QUIZ',
-      id
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return handleAdminRouteError(
-      error,
-      'Delete quiz error',
-      'Failed to delete quiz'
-    );
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Quiz ID is required',
+    auditAction: 'DELETE_QUIZ',
+    resourceType: 'QUIZ',
+    deleteRecord: (id) => prisma.quiz.delete({ where: { id } }),
+    logMessage: 'Delete quiz error',
+    responseMessage: 'Failed to delete quiz',
+  });
 }

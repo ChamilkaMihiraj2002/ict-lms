@@ -6,6 +6,7 @@ import {
   parseAdminInteger,
   normalizeAdminMedium,
   handleAdminRouteError,
+  handleAdminDeleteRequest,
 } from '@/server/admin/route-helpers';
 
 export async function GET() {
@@ -160,36 +161,12 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireAdminActor();
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Course ID is required' },
-        { status: 400 }
-      );
-    }
-
-    await prisma.course.delete({
-      where: { id },
-    });
-
-    await writeAdminAuditEvent(
-      actor.id,
-      'DELETE_COURSE',
-      'COURSE',
-      id
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return handleAdminRouteError(
-      error,
-      'Delete course error',
-      'Failed to delete course'
-    );
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Course ID is required',
+    auditAction: 'DELETE_COURSE',
+    resourceType: 'COURSE',
+    deleteRecord: (id) => prisma.course.delete({ where: { id } }),
+    logMessage: 'Delete course error',
+    responseMessage: 'Failed to delete course',
+  });
 }

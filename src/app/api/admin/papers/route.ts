@@ -6,6 +6,7 @@ import {
   parseAdminInteger,
   normalizeAdminMedium,
   handleAdminRouteError,
+  handleAdminDeleteRequest,
 } from '@/server/admin/route-helpers';
 
 export async function GET() {
@@ -135,36 +136,12 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireAdminActor();
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Paper ID is required' },
-        { status: 400 }
-      );
-    }
-
-    await prisma.paper.delete({
-      where: { id },
-    });
-
-    await writeAdminAuditEvent(
-      actor.id,
-      'DELETE_PAPER',
-      'PAPER',
-      id
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return handleAdminRouteError(
-      error,
-      'Delete paper error',
-      'Failed to delete paper'
-    );
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Paper ID is required',
+    auditAction: 'DELETE_PAPER',
+    resourceType: 'PAPER',
+    deleteRecord: (id) => prisma.paper.delete({ where: { id } }),
+    logMessage: 'Delete paper error',
+    responseMessage: 'Failed to delete paper',
+  });
 }

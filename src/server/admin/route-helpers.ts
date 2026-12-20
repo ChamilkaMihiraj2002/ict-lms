@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser, apiError } from '@/server/auth/authorization';
+import { writeAdminAuditEvent } from '@/server/audit/audit';
 
 /**
  * Require an authenticated administrator.
@@ -46,6 +47,51 @@ export function handleAdminRouteError(
     { error: responseMessage },
     { status: 500 }
   );
+}
+
+type AdminDeleteRouteOptions = {
+  missingIdMessage: string;
+  auditAction: string;
+  resourceType: string;
+  deleteRecord: (id: string) => Promise<unknown>;
+  logMessage: string;
+  responseMessage: string;
+};
+
+/**
+ * Handle the shared authorization, validation, audit, and response flow for admin deletes.
+ */
+export async function handleAdminDeleteRequest(
+  request: Request,
+  options: AdminDeleteRouteOptions
+) {
+  try {
+    const actor = await requireAdminActor();
+    const id = new URL(request.url).searchParams.get('id');
+
+    if (!id) {
+      return NextResponse.json(
+        { error: options.missingIdMessage },
+        { status: 400 }
+      );
+    }
+
+    await options.deleteRecord(id);
+    await writeAdminAuditEvent(
+      actor.id,
+      options.auditAction,
+      options.resourceType,
+      id
+    );
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return handleAdminRouteError(
+      error,
+      options.logMessage,
+      options.responseMessage
+    );
+  }
 }
 
 /**

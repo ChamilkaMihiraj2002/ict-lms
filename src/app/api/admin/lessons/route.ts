@@ -5,6 +5,7 @@ import {
   requireAdminActor,
   parseAdminInteger,
   handleAdminRouteError,
+  handleAdminDeleteRequest,
   buildSubLessonsData,
 } from '@/server/admin/route-helpers';
 
@@ -137,36 +138,12 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireAdminActor();
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Lesson ID is required' },
-        { status: 400 }
-      );
-    }
-
-    await prisma.lesson.delete({
-      where: { id },
-    });
-
-    await writeAdminAuditEvent(
-      actor.id,
-      'DELETE_LESSON',
-      'LESSON',
-      id
-    );
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return handleAdminRouteError(
-      error,
-      'Delete lesson error',
-      'Failed to delete lesson'
-    );
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Lesson ID is required',
+    auditAction: 'DELETE_LESSON',
+    resourceType: 'LESSON',
+    deleteRecord: (id) => prisma.lesson.delete({ where: { id } }),
+    logMessage: 'Delete lesson error',
+    responseMessage: 'Failed to delete lesson',
+  });
 }
