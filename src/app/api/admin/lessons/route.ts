@@ -1,12 +1,16 @@
-
-import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
+import {
+  requireAdminActor,
+  parseAdminInteger,
+  handleAdminRouteError,
+  buildSubLessonsData,
+} from '@/server/admin/route-helpers';
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const {
       moduleId,
@@ -28,36 +32,16 @@ export async function POST(request: Request) {
       data: {
         moduleId,
         title,
-        order: parseInt(String(order), 10),
-        durationMinutes: parseInt(String(durationMinutes), 10),
+        order: parseAdminInteger(order),
+        durationMinutes: parseAdminInteger(durationMinutes),
         sections: sections || [],
-        ...(subLessons ? {
-          subLessons: {
-            create: subLessons.map((sl: any) => ({
-              title: sl.title,
-              content: sl.content,
-              order: sl.order || 1,
-              videos: {
-                create: (sl.videos || []).map(
-                  (v: any, vIdx: number) => ({
-                    title: v.title,
-                    youtubeUrl: v.youtubeUrl,
-                    order: v.order || vIdx + 1,
-                  })
-                ),
+        ...(subLessons
+          ? {
+              subLessons: {
+                create: buildSubLessonsData(subLessons),
               },
-              pdfs: {
-                create: (sl.pdfs || []).map(
-                  (p: any, pIdx: number) => ({
-                    title: p.title,
-                    pdfUrl: p.pdfUrl,
-                    order: p.order || pIdx + 1,
-                  })
-                ),
-              },
-            })),
-          },
-        } : {}),
+            }
+          : {}),
       },
     });
 
@@ -75,20 +59,17 @@ export async function POST(request: Request) {
 
     return NextResponse.json(lesson);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Create lesson error');
-    return NextResponse.json(
-      { error: 'Failed to create lesson' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Create lesson error',
+      'Failed to create lesson'
     );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const {
       id,
@@ -117,38 +98,20 @@ export async function PUT(request: Request) {
       where: { id },
       data: {
         title,
-        ...(order !== undefined ? { order: parseInt(String(order), 10) } : {}),
+        ...(order !== undefined
+          ? { order: parseAdminInteger(order) }
+          : {}),
         ...(durationMinutes !== undefined
-          ? { durationMinutes: parseInt(String(durationMinutes), 10) }
+          ? { durationMinutes: parseAdminInteger(durationMinutes) }
           : {}),
         ...(sections !== undefined ? { sections } : {}),
-        ...(subLessons !== undefined ? {
-          subLessons: {
-            create: subLessons.map((sl: any) => ({
-              title: sl.title,
-              content: sl.content,
-              order: sl.order || 1,
-              videos: {
-                create: (sl.videos || []).map(
-                  (v: any, vIdx: number) => ({
-                    title: v.title,
-                    youtubeUrl: v.youtubeUrl,
-                    order: v.order || vIdx + 1,
-                  })
-                ),
+        ...(subLessons !== undefined
+          ? {
+              subLessons: {
+                create: buildSubLessonsData(subLessons),
               },
-              pdfs: {
-                create: (sl.pdfs || []).map(
-                  (p: any, pIdx: number) => ({
-                    title: p.title,
-                    pdfUrl: p.pdfUrl,
-                    order: p.order || pIdx + 1,
-                  })
-                ),
-              },
-            })),
-          },
-        } : {}),
+            }
+          : {}),
       },
     });
 
@@ -165,20 +128,17 @@ export async function PUT(request: Request) {
 
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Update lesson error');
-    return NextResponse.json(
-      { error: 'Failed to update lesson' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Update lesson error',
+      'Failed to update lesson'
     );
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -203,13 +163,10 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Delete lesson error');
-    return NextResponse.json(
-      { error: 'Failed to delete lesson' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Delete lesson error',
+      'Failed to delete lesson'
     );
   }
 }

@@ -1,12 +1,16 @@
-
-import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
+import {
+  requireAdminActor,
+  parseAdminInteger,
+  normalizeAdminMedium,
+  handleAdminRouteError,
+} from '@/server/admin/route-helpers';
 
 export async function GET() {
   try {
-    await requireUser('ADMIN');
+    await requireAdminActor();
 
     const courses = await prisma.course.findMany({
       include: {
@@ -22,20 +26,17 @@ export async function GET() {
 
     return NextResponse.json(courses);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Admin fetch courses error');
-    return NextResponse.json(
-      { error: 'Failed to fetch courses' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Admin fetch courses error',
+      'Failed to fetch courses'
     );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const {
       title,
@@ -57,8 +58,8 @@ export async function POST(request: Request) {
     const course = await prisma.course.create({
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
         category,
         description,
         iconName,
@@ -90,20 +91,17 @@ export async function POST(request: Request) {
 
     return NextResponse.json(course);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Create course error');
-    return NextResponse.json(
-      { error: 'Failed to create course' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Create course error',
+      'Failed to create course'
     );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const {
       id,
@@ -118,7 +116,10 @@ export async function PUT(request: Request) {
 
     if (!id || !title || !grade || !category || !description) {
       return NextResponse.json(
-        { error: 'Course ID, title, grade, category, and description are required' },
+        {
+          error:
+            'Course ID, title, grade, category, and description are required',
+        },
         { status: 400 }
       );
     }
@@ -127,8 +128,8 @@ export async function PUT(request: Request) {
       where: { id },
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
         category,
         description,
         ...(iconName ? { iconName } : {}),
@@ -150,20 +151,17 @@ export async function PUT(request: Request) {
 
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Update course error');
-    return NextResponse.json(
-      { error: 'Failed to update course' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Update course error',
+      'Failed to update course'
     );
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -188,13 +186,10 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Delete course error');
-    return NextResponse.json(
-      { error: 'Failed to delete course' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Delete course error',
+      'Failed to delete course'
     );
   }
 }

@@ -1,12 +1,17 @@
-
-import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
+import {
+  requireAdminActor,
+  parseAdminInteger,
+  normalizeAdminMedium,
+  handleAdminRouteError,
+  buildQuizQuestionsData,
+} from '@/server/admin/route-helpers';
 
 export async function GET() {
   try {
-    await requireUser('ADMIN');
+    await requireAdminActor();
 
     const quizzes = await prisma.quiz.findMany({
       include: {
@@ -18,20 +23,17 @@ export async function GET() {
 
     return NextResponse.json(quizzes);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Fetch admin quizzes error');
-    return NextResponse.json(
-      { error: 'Failed to fetch quizzes' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Fetch admin quizzes error',
+      'Failed to fetch quizzes'
     );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
     const body = await request.json();
 
     const {
@@ -57,18 +59,12 @@ export async function POST(request: Request) {
         courseId,
         title,
         description,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        durationMinutes: parseInt(String(durationMinutes), 10),
-        passingScore: parseInt(String(passingScore), 10),
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
+        durationMinutes: parseAdminInteger(durationMinutes),
+        passingScore: parseAdminInteger(passingScore),
         questions: {
-          create: questions.map((q: any) => ({
-            text: q.text,
-            type: q.type || 'single',
-            options: q.options,
-            correctAnswers: q.correctAnswers,
-            explanation: q.explanation || '',
-          })),
+          create: buildQuizQuestionsData(questions),
         },
       },
       include: {
@@ -90,20 +86,17 @@ export async function POST(request: Request) {
 
     return NextResponse.json(quiz);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Create quiz API error');
-    return NextResponse.json(
-      { error: 'Failed to create quiz' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Create quiz API error',
+      'Failed to create quiz'
     );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
     const body = await request.json();
 
     const {
@@ -136,18 +129,12 @@ export async function PUT(request: Request) {
         courseId,
         title,
         description,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        durationMinutes: parseInt(String(durationMinutes), 10),
-        passingScore: parseInt(String(passingScore), 10),
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
+        durationMinutes: parseAdminInteger(durationMinutes),
+        passingScore: parseAdminInteger(passingScore),
         questions: {
-          create: questions.map((q: any) => ({
-            text: q.text,
-            type: q.type || 'single',
-            options: q.options,
-            correctAnswers: q.correctAnswers,
-            explanation: q.explanation || '',
-          })),
+          create: buildQuizQuestionsData(questions),
         },
       },
       include: {
@@ -169,20 +156,17 @@ export async function PUT(request: Request) {
 
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Update quiz API error');
-    return NextResponse.json(
-      { error: 'Failed to update quiz' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Update quiz API error',
+      'Failed to update quiz'
     );
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
+    const actor = await requireAdminActor();
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -207,13 +191,10 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-
-    console.error('Delete quiz error');
-    return NextResponse.json(
-      { error: 'Failed to delete quiz' },
-      { status: 500 }
+    return handleAdminRouteError(
+      error,
+      'Delete quiz error',
+      'Failed to delete quiz'
     );
   }
 }
