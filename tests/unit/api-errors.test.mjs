@@ -11,7 +11,12 @@ import { prisma } from '@/server/db/prisma';
 
 vi.mock('@/server/auth/session', () => ({ getAuthSession: vi.fn() }));
 vi.mock('@/server/db/prisma', () => ({
-  prisma: { paper: { findMany: vi.fn() }, $transaction: vi.fn() },
+  prisma: {
+    paper: { findMany: vi.fn() },
+    auditEvent: { create: vi.fn(), findMany: vi.fn() },
+    incident: { findFirst: vi.fn(), create: vi.fn() },
+    $transaction: vi.fn(),
+  },
 }));
 
 const routes = { courses, lessons, papers, quizzes, users, publicPapers, login };

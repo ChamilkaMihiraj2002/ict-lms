@@ -1,26 +1,44 @@
-import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
+import { writeAdminAuditEvent } from '@/server/audit/audit';
+import {
+  requireAdminActor,
+  parseAdminInteger,
+  normalizeAdminMedium,
+  handleAdminRouteError,
+  handleAdminDeleteRequest,
+} from '@/server/admin/route-helpers';
 
 export async function GET() {
   try {
-    await requireUser('ADMIN');
+    await requireAdminActor();
+
     const papers = await prisma.paper.findMany({
       orderBy: { createdAt: 'desc' },
     });
+
     return NextResponse.json(papers);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Admin fetch papers error');
-    return NextResponse.json({ error: 'Failed to fetch papers' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      'Admin fetch papers error',
+      'Failed to fetch papers'
+    );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    await requireUser('ADMIN');
-    const { title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
+    const actor = await requireAdminActor();
+
+    const {
+      title,
+      grade,
+      medium = 'ENGLISH',
+      year,
+      driveUrl,
+      description,
+    } = await request.json();
 
     if (!title || !grade || !driveUrl) {
       return NextResponse.json(
@@ -32,27 +50,49 @@ export async function POST(request: Request) {
     const paper = await prisma.paper.create({
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        year: year ? parseInt(String(year), 10) : undefined,
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
+        year: year ? parseAdminInteger(year) : undefined,
         driveUrl,
         description,
       },
     });
 
+    await writeAdminAuditEvent(
+      actor.id,
+      'CREATE_PAPER',
+      'PAPER',
+      paper.id,
+      {
+        title: paper.title,
+        grade: paper.grade,
+        medium: paper.medium,
+      }
+    );
+
     return NextResponse.json(paper);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Create paper API error');
-    return NextResponse.json({ error: 'Failed to create paper' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      'Create paper API error',
+      'Failed to create paper'
+    );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    await requireUser('ADMIN');
-    const { id, title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
+    const actor = await requireAdminActor();
+
+    const {
+      id,
+      title,
+      grade,
+      medium = 'ENGLISH',
+      year,
+      driveUrl,
+      description,
+    } = await request.json();
 
     if (!id || !title || !grade || !driveUrl) {
       return NextResponse.json(
@@ -65,42 +105,43 @@ export async function PUT(request: Request) {
       where: { id },
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        year: year ? parseInt(String(year), 10) : undefined,
+        grade: parseAdminInteger(grade),
+        medium: normalizeAdminMedium(medium),
+        year: year ? parseAdminInteger(year) : undefined,
         driveUrl,
         description,
       },
     });
 
+    await writeAdminAuditEvent(
+      actor.id,
+      'UPDATE_PAPER',
+      'PAPER',
+      updated.id,
+      {
+        grade: updated.grade,
+        medium: updated.medium,
+        title: updated.title,
+      }
+    );
+
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Update paper API error');
-    return NextResponse.json({ error: 'Failed to update paper' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      'Update paper API error',
+      'Failed to update paper'
+    );
   }
 }
 
 export async function DELETE(request: Request) {
-  try {
-    await requireUser('ADMIN');
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'Paper ID is required' }, { status: 400 });
-    }
-
-    await prisma.paper.delete({
-      where: { id },
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Delete paper error');
-    return NextResponse.json({ error: 'Failed to delete paper' }, { status: 500 });
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Paper ID is required',
+    auditAction: 'DELETE_PAPER',
+    resourceType: 'PAPER',
+    deleteRecord: (id) => prisma.paper.delete({ where: { id } }),
+    logMessage: 'Delete paper error',
+    responseMessage: 'Failed to delete paper',
+  });
 }

@@ -9,8 +9,9 @@ import { POST as logout } from '@/app/api/auth/logout/route';
 import { POST as register } from '@/app/api/auth/register/route';
 import { POST as changePassword } from '@/app/api/auth/password/route';
 import { PATCH as editProfile, GET as profile } from '@/app/api/auth/me/route';
-import { PATCH as editUser } from '@/app/api/admin/users/route';
+import { DELETE as deleteUser, PATCH as editUser } from '@/app/api/admin/users/route';
 import { proxy } from '@/proxy';
+import { requireUser } from '@/server/auth/authorization';
 import { sealSecret } from '@/server/auth/mfa.mjs';
 import { COOKIE_NAME, tokenDigest, verifySession } from '@/server/auth/session';
 import { loginKeys } from '@/server/auth/throttle';
@@ -23,10 +24,12 @@ vi.mock('@/server/db/prisma', () => ({
     $queryRaw: vi.fn(),
     authSession: { create: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
     authAudit: { create: vi.fn() },
+    auditEvent: { create: vi.fn(), findMany: vi.fn() },
+    incident: { findFirst: vi.fn(), create: vi.fn() },
     loginBucket: { updateMany: vi.fn() },
     user: {
       findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(),
-      create: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
+      create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn(),
     },
   },
 }));
@@ -46,6 +49,9 @@ beforeEach(() => {
   vi.stubEnv('AUTH_CLIENT_IP_HEADER', undefined);
   cookies.mockResolvedValue(new Map());
   prisma.$transaction.mockImplementation(run => run(prisma));
+  prisma.auditEvent.create.mockResolvedValue({ id: 'audit-1' });
+  prisma.auditEvent.findMany.mockResolvedValue([]);
+  prisma.incident.findFirst.mockResolvedValue(null);
   prisma.user.findMany.mockResolvedValue([{ ...student, password: hash, totpSecret: null }]);
 });
 
@@ -206,6 +212,95 @@ test('changing a grade preserves the role and active sessions', async () => {
   const response = await editUser(request({ userId: student.id, grade: 11 }));
   expect(response.status).toBe(200);
   expect(prisma.user.update.mock.calls[0][0].data).toEqual({ grade: 11 });
+});
+
+test.each([
+  [{ userId: student.id, grade: 5 }],
+  [{ userId: student.id, grade: 14 }],
+  [{ userId: student.id, grade: 10.5 }],
+  [{ userId: student.id, medium: 'FRENCH' }],
+  [{ userId: student.id, role: 'TEACHER' }],
+  [{ grade: 11 }],
+])('admin user updates reject invalid fields: %j', async body => {
+  signInAs(admin);
+
+  const response = await editUser(request(body));
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    error: body.userId
+      ? 'Choose a valid grade, medium and role.'
+      : 'User ID is required',
+  });
+  expect(prisma.user.update).not.toHaveBeenCalled();
+});
+
+test('admin user deletion validates the ID and records the successful audit', async () => {
+  signInAs(admin);
+
+  const missingId = await deleteUser(
+    new Request('https://example.org/api/admin/users', { method: 'DELETE' })
+  );
+  expect(missingId.status).toBe(400);
+  expect(prisma.user.delete).not.toHaveBeenCalled();
+
+  prisma.user.delete.mockResolvedValue(student);
+  const response = await deleteUser(
+    new Request('https://example.org/api/admin/users?id=s1', { method: 'DELETE' })
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ success: true });
+  expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: student.id } });
+  expect(prisma.auditEvent.create).toHaveBeenCalledWith({
+    data: {
+      actorId: admin.id,
+      category: 'ADMINISTRATION',
+      action: 'DELETE_USER',
+      outcome: 'SUCCESS',
+      resourceType: 'USER',
+      resourceId: student.id,
+      details: undefined,
+    },
+  });
+});
+
+test('authorization audits a session whose user no longer exists', async () => {
+  signInAs(student);
+  prisma.user.findUnique.mockResolvedValueOnce(null);
+
+  await expect(requireUser()).rejects.toMatchObject({
+    message: 'Your account is no longer available.',
+    status: 401,
+  });
+  expect(prisma.auditEvent.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      actorId: student.id,
+      category: 'AUTHORIZATION',
+      action: 'ACCESS',
+      outcome: 'DENIED',
+      details: { reason: 'SESSION_USER_NOT_FOUND' },
+    }),
+  });
+});
+
+test('authorization audits a required-role mismatch before denying access', async () => {
+  signInAs(student);
+
+  await expect(requireUser('ADMIN')).rejects.toMatchObject({
+    message: 'You do not have access to this action.',
+    status: 403,
+  });
+  expect(prisma.auditEvent.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      actorId: student.id,
+      category: 'AUTHORIZATION',
+      action: 'ACCESS',
+      outcome: 'DENIED',
+      resourceType: 'ADMIN_ROUTE',
+      details: { requiredRole: 'ADMIN', actualRole: 'STUDENT' },
+    }),
+  });
 });
 
 test('password change verifies the old password and revokes sessions only after a successful update', async () => {

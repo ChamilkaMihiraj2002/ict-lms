@@ -19,6 +19,14 @@ vi.mock('@/server/db/prisma', () => ({
     paper: {
       findMany: vi.fn(),
     },
+    auditEvent: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+    },
+    incident: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+    },
   },
 }));
 
@@ -29,6 +37,9 @@ vi.mock('@/server/auth/session', () => ({
 describe('Papers API - R2 Access Control and Data Isolation', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    prisma.auditEvent.create.mockResolvedValue({ id: 'audit-1' });
+    prisma.auditEvent.findMany.mockResolvedValue([]);
+    prisma.incident.findFirst.mockResolvedValue(null);
   });
 
   afterEach(() => {

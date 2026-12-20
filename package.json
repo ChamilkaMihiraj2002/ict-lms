@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:unit": "node --experimental-strip-types --test tests/unit/*.test.mjs",
     "test:coverage": "vitest run --coverage",
     "test:integration": "node tests/integration/lms.mjs",
     "db:migrate": "prisma migrate deploy",
