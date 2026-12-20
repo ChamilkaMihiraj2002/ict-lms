@@ -260,6 +260,7 @@ function CodeRunnerBlock({
             {language} Snippet
           </span>
           <button
+            type="button"
             onClick={handleRunCode}
             className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-indigo-600/30"
           >
