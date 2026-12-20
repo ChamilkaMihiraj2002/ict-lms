@@ -3,39 +3,47 @@ import { prisma } from '@/server/db/prisma';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
 import {
   requireAdminActor,
-  parseAdminInteger,
   handleAdminRouteError,
   handleAdminDeleteRequest,
   buildSubLessonsData,
 } from '@/server/admin/route-helpers';
+import { validateRequest } from "@/server/validation/request";
+
+import {
+  createLessonSchema,
+  updateLessonSchema,
+} from "@/server/validation/schemas";
+
 
 export async function POST(request: Request) {
   try {
     const actor = await requireAdminActor();
 
+    const validation = await validateRequest(
+      request,
+      createLessonSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
+
     const {
       moduleId,
       title,
-      order = 1,
-      durationMinutes = 15,
+      order,
+      durationMinutes,
       sections,
       subLessons,
-    } = await request.json();
-
-    if (!moduleId || !title) {
-      return NextResponse.json(
-        { error: 'moduleId and title are required' },
-        { status: 400 }
-      );
-    }
+    } = validation.data;
 
     const lesson = await prisma.lesson.create({
       data: {
         moduleId,
         title,
-        order: parseAdminInteger(order),
-        durationMinutes: parseAdminInteger(durationMinutes),
-        sections: sections || [],
+        order,
+        durationMinutes,
+        sections,
         ...(subLessons
           ? {
               subLessons: {
@@ -48,22 +56,22 @@ export async function POST(request: Request) {
 
     await writeAdminAuditEvent(
       actor.id,
-      'CREATE_LESSON',
-      'LESSON',
+      "CREATE_LESSON",
+      "LESSON",
       lesson.id,
       {
         moduleId,
         title,
-        publication: 'CREATED',
-      }
+        publication: "CREATED",
+      },
     );
 
     return NextResponse.json(lesson);
   } catch (error) {
     return handleAdminRouteError(
       error,
-      'Create lesson error',
-      'Failed to create lesson'
+      "Create lesson error",
+      "Failed to create lesson",
     );
   }
 }
@@ -72,6 +80,15 @@ export async function PUT(request: Request) {
   try {
     const actor = await requireAdminActor();
 
+    const validation = await validateRequest(
+      request,
+      updateLessonSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
+
     const {
       id,
       title,
@@ -79,60 +96,63 @@ export async function PUT(request: Request) {
       durationMinutes,
       sections,
       subLessons,
-    } = await request.json();
+    } = validation.data;
 
-    if (!id || !title) {
-      return NextResponse.json(
-        { error: 'Lesson ID and title are required' },
-        { status: 400 }
-      );
-    }
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        if (subLessons !== undefined) {
+          await tx.subLesson.deleteMany({
+            where: { lessonId: id },
+          });
+        }
 
-    if (subLessons !== undefined) {
-      // Delete existing sub-lessons to cleanly replace them
-      await prisma.subLesson.deleteMany({
-        where: { lessonId: id },
-      });
-    }
+        return tx.lesson.update({
+          where: { id },
+          data: {
+            title,
 
-    const updated = await prisma.lesson.update({
-      where: { id },
-      data: {
-        title,
-        ...(order !== undefined
-          ? { order: parseAdminInteger(order) }
-          : {}),
-        ...(durationMinutes !== undefined
-          ? { durationMinutes: parseAdminInteger(durationMinutes) }
-          : {}),
-        ...(sections !== undefined ? { sections } : {}),
-        ...(subLessons !== undefined
-          ? {
-              subLessons: {
-                create: buildSubLessonsData(subLessons),
-              },
-            }
-          : {}),
+            ...(order !== undefined
+              ? { order }
+              : {}),
+
+            ...(durationMinutes !== undefined
+              ? { durationMinutes }
+              : {}),
+
+            ...(sections !== undefined
+              ? { sections }
+              : {}),
+
+            ...(subLessons !== undefined
+              ? {
+                  subLessons: {
+                    create:
+                      buildSubLessonsData(subLessons),
+                  },
+                }
+              : {}),
+          },
+        });
       },
-    });
+    );
 
     await writeAdminAuditEvent(
       actor.id,
-      'UPDATE_LESSON',
-      'LESSON',
+      "UPDATE_LESSON",
+      "LESSON",
       updated.id,
       {
         title: updated.title,
-        publication: 'UPDATED',
-      }
+        publication: "UPDATED",
+      },
     );
 
     return NextResponse.json(updated);
   } catch (error) {
     return handleAdminRouteError(
       error,
-      'Update lesson error',
-      'Failed to update lesson'
+      "Update lesson error",
+      "Failed to update lesson",
     );
   }
 }

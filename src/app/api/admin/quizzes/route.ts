@@ -3,12 +3,16 @@ import { prisma } from '@/server/db/prisma';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
 import {
   requireAdminActor,
-  parseAdminInteger,
-  normalizeAdminMedium,
   handleAdminRouteError,
   handleAdminDeleteRequest,
   buildQuizQuestionsData,
 } from '@/server/admin/route-helpers';
+import { validateRequest } from "@/server/validation/request";
+
+import {
+  createQuizSchema,
+  updateQuizSchema,
+} from "@/server/validation/schemas";
 
 export async function GET() {
   try {
@@ -35,35 +39,36 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const actor = await requireAdminActor();
-    const body = await request.json();
+
+    const validation = await validateRequest(
+      request,
+      createQuizSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
 
     const {
       courseId,
       title,
       description,
       grade,
-      medium = 'ENGLISH',
-      durationMinutes = 10,
-      passingScore = 70,
-      questions = [],
-    } = body;
-
-    if (!courseId || !title || !description || questions.length === 0) {
-      return NextResponse.json(
-        { error: 'Course, quiz title, description, and at least 1 question are required.' },
-        { status: 400 }
-      );
-    }
+      medium,
+      durationMinutes,
+      passingScore,
+      questions,
+    } = validation.data;
 
     const quiz = await prisma.quiz.create({
       data: {
         courseId,
         title,
         description,
-        grade: parseAdminInteger(grade),
-        medium: normalizeAdminMedium(medium),
-        durationMinutes: parseAdminInteger(durationMinutes),
-        passingScore: parseAdminInteger(passingScore),
+        grade,
+        medium,
+        durationMinutes,
+        passingScore,
         questions: {
           create: buildQuizQuestionsData(questions),
         },
@@ -75,22 +80,22 @@ export async function POST(request: Request) {
 
     await writeAdminAuditEvent(
       actor.id,
-      'CREATE_QUIZ',
-      'QUIZ',
+      "CREATE_QUIZ",
+      "QUIZ",
       quiz.id,
       {
         title: quiz.title,
         grade: quiz.grade,
         medium: quiz.medium,
-      }
+      },
     );
 
     return NextResponse.json(quiz);
   } catch (error) {
     return handleAdminRouteError(
       error,
-      'Create quiz API error',
-      'Failed to create quiz'
+      "Create quiz API error",
+      "Failed to create quiz",
     );
   }
 }
@@ -98,7 +103,15 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   try {
     const actor = await requireAdminActor();
-    const body = await request.json();
+
+    const validation = await validateRequest(
+      request,
+      updateQuizSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
 
     const {
       id,
@@ -106,61 +119,58 @@ export async function PUT(request: Request) {
       title,
       description,
       grade,
-      medium = 'ENGLISH',
-      durationMinutes = 10,
-      passingScore = 70,
-      questions = [],
-    } = body;
+      medium,
+      durationMinutes,
+      passingScore,
+      questions,
+    } = validation.data;
 
-    if (!id || !courseId || !title || !description || questions.length === 0) {
-      return NextResponse.json(
-        { error: 'Quiz ID, course, title, description, and questions are required.' },
-        { status: 400 }
-      );
-    }
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        await tx.question.deleteMany({
+          where: { quizId: id },
+        });
 
-    // Delete existing questions for this quiz and recreate updated ones
-    await prisma.question.deleteMany({
-      where: { quizId: id },
-    });
-
-    const updated = await prisma.quiz.update({
-      where: { id },
-      data: {
-        courseId,
-        title,
-        description,
-        grade: parseAdminInteger(grade),
-        medium: normalizeAdminMedium(medium),
-        durationMinutes: parseAdminInteger(durationMinutes),
-        passingScore: parseAdminInteger(passingScore),
-        questions: {
-          create: buildQuizQuestionsData(questions),
-        },
+        return tx.quiz.update({
+          where: { id },
+          data: {
+            courseId,
+            title,
+            description,
+            grade,
+            medium,
+            durationMinutes,
+            passingScore,
+            questions: {
+              create:
+                buildQuizQuestionsData(questions),
+            },
+          },
+          include: {
+            questions: true,
+          },
+        });
       },
-      include: {
-        questions: true,
-      },
-    });
+    );
 
     await writeAdminAuditEvent(
       actor.id,
-      'UPDATE_QUIZ',
-      'QUIZ',
+      "UPDATE_QUIZ",
+      "QUIZ",
       updated.id,
       {
         grade: updated.grade,
         medium: updated.medium,
         title: updated.title,
-      }
+      },
     );
 
     return NextResponse.json(updated);
   } catch (error) {
     return handleAdminRouteError(
       error,
-      'Update quiz API error',
-      'Failed to update quiz'
+      "Update quiz API error",
+      "Failed to update quiz",
     );
   }
 }
