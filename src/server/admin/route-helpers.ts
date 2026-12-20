@@ -13,8 +13,9 @@ export async function requireAdminActor() {
  * Convert a value to an integer using base 10.
  */
 export function parseAdminInteger(value: unknown): number {
-  return parseInt(String(value), 10);
+  return Number.parseInt(String(value), 10);
 }
+
 
 /**
  * Normalize the medium value.
