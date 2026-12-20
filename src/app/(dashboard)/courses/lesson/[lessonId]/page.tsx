@@ -15,15 +15,48 @@ import {
   HelpCircle,
   FileText,
 } from 'lucide-react';
-
-const getYoutubeId = (url: string) => {
-  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
-  const match = url?.match(regExp);
-  return (match && match[2].length === 11) ? match[2] : null;
-};
+import { getSafeWebUrl } from "@/lib/safe-url";
 import { saveStoredUser } from '@/features/auth/lib/user-storage';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { Lesson, User } from '@/types';
+
+const getYoutubeId = (
+  url: string,
+): string | null => {
+  const safeUrl = getSafeWebUrl(url);
+
+  if (!safeUrl) return null;
+
+  const parsed = new URL(safeUrl);
+
+  let videoId: string | null = null;
+
+  if (parsed.hostname === "youtu.be") {
+    videoId = parsed.pathname.split("/")[1];
+  } else if (
+    [
+      "youtube.com",
+      "www.youtube.com",
+      "m.youtube.com",
+      "www.youtube-nocookie.com",
+    ].includes(parsed.hostname)
+  ) {
+    if (parsed.pathname === "/watch") {
+      videoId = parsed.searchParams.get("v");
+    } else {
+      const match = parsed.pathname.match(
+        /^\/(?:embed|shorts|v)\/([^/]+)\/?$/,
+      );
+
+      videoId = match?.[1] ?? null;
+    }
+  }
+
+  return videoId &&
+    /^[a-zA-Z0-9_-]{11}$/.test(videoId)
+    ? videoId
+    : null;
+};
 
 export default function LessonViewerPage() {
   const params = useParams();
@@ -189,7 +222,7 @@ export default function LessonViewerPage() {
                      {sl.pdfs.map((p: any, pIdx: number) => (
                        <a 
                          key={p.id || pIdx} 
-                         href={p.pdfUrl} 
+                         href={getSafeWebUrl(p.pdfUrl)}
                          target="_blank" 
                          rel="noopener noreferrer"
                          className="flex items-center gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 transition-colors shadow-sm group"
