@@ -13,6 +13,15 @@ Status terms:
 - **Documented but not configured**: described for an authorized operator, with no infrastructure change made.
 - **Pending external approval**: requires the Service Owner or infrastructure administrator.
 
+Current implementation status:
+
+- **Implemented and unit-tested:** PostgreSQL TLS mode enforcement, unsafe URL rejection, backup
+  identity/schema validation helpers and restore-target guardrails.
+- **Implemented but not end-to-end tested:** live PostgreSQL backup, 7-Zip encryption/verification,
+  and restoration. They require an approved test service, database, and local PostgreSQL/7-Zip tools.
+- **Pending external approval:** live test/staging allowlist values, production Supabase network
+  restrictions, credentials, backup storage provider, retention, and approved RPO/RTO targets.
+
 ## T4.1 - Unauthorized Remote Database Access or Alteration
 
 ### Existing implementation
@@ -66,7 +75,7 @@ Required target configuration:
 
 1. In Supabase project database/network settings, identify the database connection endpoints used
    by the application.
-2. Replace unrestricted access with a allowlist containing only approved deployment source
+2. Replace unrestricted access with an allowlist containing only approved deployment source
    addresses or approved network ranges.
 3. If the deployment provider changes source IPs, use the provider's fixed egress service or
    private networking. Do not create a broad allowlist as a workaround.
@@ -139,7 +148,8 @@ uses Supabase's direct or pooler endpoint and whether a custom CA is required by
 Use the matching `DATABASE_URL` from Supabase in server-side deployment environment variables.
 Configure `DATABASE_SSL_MODE` to `verify-full` unless the database administrator requires another
 supported mode. If an `sslmode` query parameter is included in the URL, it must match
-`DATABASE_SSL_MODE`; the application removes it before passing the URL to node-postgres.
+`DATABASE_SSL_MODE` (or production's `verify-full` default); the application removes it before
+passing the URL to node-postgres.
 
 Do not use `ssl=0`, `ssl=false`, `sslmode=disable`, `sslmode=prefer`, `sslmode=no-verify`,
 `uselibpqcompat`, or any URL-provided certificate/key path. The application rejects these options.
@@ -193,14 +203,36 @@ the explicit TLS object. Production secret values and live database connections 
 
 - Backup scripts accept a configurable output directory and 7-Zip executable path.
 - The backup script writes timestamped metadata and a log without database credentials.
+- The backup script queries the connected PostgreSQL server and records the service name,
+  database name, actual server address and port in metadata.
 - Metadata records UTC timestamp, file size, SHA-256 hash, format and archive validation status.
 - PostgreSQL archive validation is followed by file and hash validation.
-- Encryption metadata records timestamp, source, size, SHA-256 hash and AES-256 headers mode.
-- Verification metadata records timestamp, size, hash and archive test status.
+- Encryption requires matching source dump metadata, verifies the source hash/size, tests the
+  created archive, and records the source identity and hash alongside the encrypted archive hash.
+- Verification rechecks the encrypted archive hash/size against its metadata before recording a
+  successful test, including the source identity and original backup timestamp.
 - Backup and verification failures return a non-zero PowerShell result through script exceptions.
+- The source service/database/server identity is queried before and after the dump. A changed
+  identity discards the dump rather than recording an uncertain source.
+- The source dump hash and size are checked before encryption; the encrypted archive is tested
+  before its metadata is written.
+- Verification checks the archive against its metadata and records a successful test only after
+  the encrypted archive test succeeds.
 
 Encryption passwords remain interactive input; scripts contain no password and metadata contains
 no encryption key material.
+
+Status: **Implemented and unit-tested for metadata/identity validation.** Actual database dump,
+archive encryption and 7-Zip verification are **NOT EXECUTED** without an approved test service
+and local toolchain.
+
+Pre-existing dumps without a validated `.metadata.json` sidecar are rejected by the encryption
+workflow; create a fresh backup so source identity and dump integrity are recorded together.
+Run the local guardrail suite with:
+
+```powershell
+powershell.exe -NoProfile -File tests\backup\backup-security.tests.ps1
+```
 
 ### Scheduled backup design
 
@@ -258,38 +290,61 @@ not successful restoration.
 
 `scripts/backup/restore-backup.ps1` provides a destructive-restore guardrail:
 
-- requires an encrypted archive, explicit target database name and exact confirmation text;
-- refuses target names that do not contain `test` or `staging`;
-- refuses target names containing production-like terms;
-- requires `PGSERVICE` and local `pg_restore`, `psql` and 7-Zip availability;
+- requires a test/staging-only `PGSERVICE` name that matches `R4_RESTORE_ALLOWED_SERVICE`;
+- requires `PGSERVICEFILE` and verifies the service entry host and `sslmode=verify-full` against
+  the independently configured `R4_RESTORE_ALLOWED_HOST`;
+- rejects production-like service/host/database values and PostgreSQL host/port/TLS environment
+  overrides;
+- requires the allowed database name, actual server IP and actual server port to be explicitly
+  configured as `R4_RESTORE_ALLOWED_DATABASE`, `R4_RESTORE_ALLOWED_SERVER_ADDRESS` and
+  `R4_RESTORE_ALLOWED_SERVER_PORT`;
+- connects read-only only after local allowlist checks and compares `current_database()`,
+  `inet_server_addr()` and `inet_server_port()` with the approved identity;
+- displays the verified service, configured host, live server address/port and database before
+  requiring the exact interactive confirmation `RESTORE <database> ON <server-IP>`;
+- requires `pg_restore`, `psql` and 7-Zip availability;
 - tests the encrypted archive before extraction;
 - extracts exactly one dump to an isolated temporary directory;
+- verifies the extracted dump hash and size against the encrypted sidecar metadata;
 - validates the custom-format archive with `pg_restore --list`;
-- restores only to the explicitly supplied test/staging database;
-- verifies public-schema table availability with `psql`;
-- records recovery duration and the latest recovery metadata.
+- preserves `pg_restore --exit-on-error`;
+- re-verifies live target identity after the restore;
+- checks every Prisma model table, every repository migration as successfully applied, and absence
+  of unfinished migrations before recording a successful recovery;
+- records verified source and target identities, archive/source hashes, original backup timestamp,
+  recovery duration and schema validation results.
 
-The script does not create a database, does not accept production-looking names and does not run
-automatically.
+The script does not create a database and does not run automatically. The live identity query is
+read-only and occurs only after the local service/host/database allowlist checks. A service profile
+or actual server identity that is missing, mismatched or production-like fails closed.
 
 ### Recovery procedure
 
-Status: **Implemented but not tested** until an authorized test database exists.
+Status: **Implemented and unit-tested for safety/schema logic.** An end-to-end restore is
+**NOT EXECUTED** until an authorized isolated test database and service configuration are provided.
 
-1. Obtain approval and identify the isolated test/staging database.
-2. Confirm `PGSERVICE` points to the approved PostgreSQL service.
+Before running recovery, an administrator must configure an approved service entry in
+`PGSERVICEFILE` with one `host`, one `port`, and `sslmode=verify-full`. Set `PGSERVICE` and the
+`R4_RESTORE_ALLOWED_*` values to the exact approved service, host, target database, server IP and
+server port. Do not copy production values into this configuration. Any endpoint change requires
+re-verification and explicit approval.
+
+1. Obtain approval and identify the isolated test/staging database and service configuration.
+2. Verify the database name, service endpoint, actual server IP and actual server port out-of-band
+   with the infrastructure administrator.
 3. Verify the encrypted archive and metadata outside the application network.
 4. Run:
 
    ```powershell
    .\scripts\backup\restore-backup.ps1 `
      -EncryptedBackup ".\scripts\backup\output\ict_lms_YYYYMMDD_HHMMSS.dump.7z" `
-     -TargetDatabaseName "ict_lms_recovery_test" `
-     -ConfirmationText "RESTORE INTO TEST DATABASE"
+     -TargetDatabaseName "ict_lms_recovery_test"
    ```
 
-5. Record start/end time, archive timestamp, target name, result and public table count.
-6. Compare schema migrations and required tables against the repository baseline.
+5. Review the displayed live service, host, server address/port and database, then type the exact
+   confirmation token printed in the prompt.
+6. Record start/end time, source backup timestamp, source/target identities, result and schema
+   verification outcome.
 7. Run representative record-count and referential-integrity checks.
 8. Confirm that application login, course, progress and quiz read paths work in the test database.
 9. Retain the recovery evidence without credentials or real customer records.
@@ -302,11 +357,12 @@ RPO and RTO numerical targets remain **Pending Service Owner approval**:
 
 - **Approved RPO**: Pending
 - **Approved RTO**: Pending
-- RPO measurement: elapsed time between the latest successfully encrypted and verified backup
-  timestamp and the incident start time.
+- RPO measurement: elapsed time between the `sourceBackupTimestamp` of the latest successfully
+  encrypted and verified backup and the incident start time.
 - RTO measurement: elapsed time from the recovery incident start to a verified test application
   accepting read/write traffic on the recovered database.
-- Record actual recovery duration in recovery metadata during authorized tests.
+- Record actual recovery duration and verified source/target identity in recovery metadata during
+  authorized tests.
 - Record the latest successfully recoverable backup timestamp separately from failed or
   unverified backup files.
 

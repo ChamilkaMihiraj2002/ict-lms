@@ -4,9 +4,9 @@
 **Branch:** `security/r4-data-protection-225127G`
 **Scope:** Restore target safety, PostgreSQL TLS configuration, environment examples, and backup integrity.
 
-This review records implementation risks found in the R4 branch. Findings are not corrected by
-this document; fixes require a separate implementation change. No production database was
-connected to, and no restore, credential change, or backup upload was performed.
+This review records implementation risks found in the R4 branch. All six findings have now been
+addressed in the implementation and regression tests on this branch. Production connectivity,
+restoration, credential changes and backup uploads were not performed.
 
 ## Findings
 
@@ -33,6 +33,17 @@ connected to, and no restore, credential change, or backup upload was performed.
    state are absent.
 5. Record a non-secret, verified service/server/database identity in backup and recovery metadata.
 6. Make the example URL unmistakably non-runnable until the operator replaces it.
+
+## Resolution status
+
+| Finding | Resolution |
+|---|---|
+| 1 | Restore requires an exact test/staging service, approved service-file host, actual live database/server address/port allowlist, and interactive identity-bound confirmation. |
+| 2 | TLS URL options that could disable or replace verification are rejected; validated TLS configuration is passed with a normalized URL. |
+| 3 | `require`, `verify-ca` and `verify-full` have explicit certificate/hostname behavior; URL/environment modes must agree and custom CA values are preserved. |
+| 4 | Restore compares every Prisma model table and repository migration state before writing success metadata. |
+| 5 | Backup and recovery metadata record verified non-secret source and target identities; source hashes and timestamps are linked through encryption and verification. |
+| 6 | `.env.example` contains one unmistakable replacement placeholder for `DATABASE_URL`. |
 
 ## Review basis
 
