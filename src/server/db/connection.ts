@@ -52,12 +52,13 @@ function parseDatabaseUrl(databaseUrl: string) {
 
 function resolveSslMode(env: DatabaseEnvironment, urlMode: string | undefined) {
   const environmentMode = env.DATABASE_SSL_MODE?.trim().toLowerCase();
-  if (environmentMode && urlMode && environmentMode !== urlMode) {
-    throw new Error('DATABASE_SSL_MODE and DATABASE_URL sslmode must match.');
+  const productionDefault = env.NODE_ENV === 'production' ? 'verify-full' : undefined;
+  const authoritativeMode = environmentMode || productionDefault;
+  if (authoritativeMode && urlMode && authoritativeMode !== urlMode) {
+    throw new Error('DATABASE_SSL_MODE or the production TLS default must match DATABASE_URL sslmode.');
   }
 
-  const mode = environmentMode || urlMode ||
-    (env.NODE_ENV === 'production' ? 'verify-full' : 'disable');
+  const mode = authoritativeMode || urlMode || 'disable';
   if (!['require', 'verify-ca', 'verify-full', 'disable'].includes(mode)) {
     throw new Error(
       'Unsupported database SSL mode. Use require, verify-ca or verify-full.',

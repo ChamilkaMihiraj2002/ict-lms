@@ -21,6 +21,7 @@ describe('R4.2 database connection security', () => {
     (mode) => {
       const config = getDatabasePoolConfig({
         DATABASE_URL: `${baseUrl}?sslmode=${mode}`,
+        DATABASE_SSL_MODE: mode,
         NODE_ENV: 'production',
       });
 
@@ -83,6 +84,7 @@ describe('R4.2 database connection security', () => {
     'sslmode=disable',
     'sslmode=prefer',
     'sslmode=no-verify',
+    'sslmode=false',
     'ssl=0',
     'ssl=false',
     'ssl=no-verify',
@@ -90,6 +92,8 @@ describe('R4.2 database connection security', () => {
     'sslcert=/tmp/client.crt',
     'sslkey=/tmp/client.key',
     'uselibpqcompat=true',
+    'SSL=0',
+    'SSLROOTCERT=/tmp/root.crt',
   ])('rejects unsafe or conflicting URL parameter %s', parameter => {
     expect(() => getDatabasePoolConfig({
       DATABASE_URL: `${baseUrl}?${parameter}`,
@@ -106,6 +110,13 @@ describe('R4.2 database connection security', () => {
       DATABASE_URL: `${baseUrl}?sslmode=require`,
       DATABASE_SSL_MODE: 'verify-ca',
     })).toThrow(/must match/);
+  });
+
+  it('does not let a production URL weaken the verify-full default', () => {
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: `${baseUrl}?sslmode=verify-ca`,
+      NODE_ENV: 'production',
+    })).toThrow(/production TLS default/);
   });
 
   it('rejects duplicate SSL modes and unsupported protocols', () => {
