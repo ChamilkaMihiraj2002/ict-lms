@@ -16,6 +16,13 @@ describe('R4.2 database connection security', () => {
       .toThrow(/DATABASE_URL/);
   });
 
+  it('rejects malformed PostgreSQL URLs', () => {
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: 'not-a-valid-url',
+      NODE_ENV: 'production',
+    })).toThrow(/not a valid PostgreSQL connection URL/);
+  });
+
   it.each(['require', 'verify-ca', 'verify-full'])(
     'enforces certificate validation and strips sslmode=%s before node-postgres parses the URL',
     (mode) => {
@@ -110,6 +117,20 @@ describe('R4.2 database connection security', () => {
       DATABASE_URL: `${baseUrl}?sslmode=require`,
       DATABASE_SSL_MODE: 'verify-ca',
     })).toThrow(/must match/);
+  });
+
+  it('rejects unsupported SSL modes', () => {
+    expect(() => getDatabaseSslConfig({
+      DATABASE_SSL_MODE: 'prefer',
+      NODE_ENV: 'development',
+    }, baseUrl)).toThrow(/Unsupported database SSL mode/);
+  });
+
+  it('fails closed when the configured CA file cannot be read', () => {
+    expect(() => getDatabaseSslConfig({
+      DATABASE_SSL_MODE: 'verify-full',
+      DATABASE_CA_CERT_PATH: join(tmpdir(), 'missing-r4-ca.pem'),
+    }, baseUrl)).toThrow(/DATABASE_CA_CERT_PATH could not be read/);
   });
 
   it('does not let a production URL weaken the verify-full default', () => {
