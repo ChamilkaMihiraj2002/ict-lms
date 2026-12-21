@@ -224,7 +224,9 @@ no encryption key material.
 
 Status: **Implemented and unit-tested for metadata/identity validation.** Actual database dump,
 archive encryption and 7-Zip verification are **NOT EXECUTED** without an approved test service
-and local toolchain.
+and local toolchain. CI exercises the script orchestration with mocked PostgreSQL commands and a
+local 7-Zip shim; these tests generate PowerShell coverage but do not perform real backup or
+encryption operations.
 
 Pre-existing dumps without a validated `.metadata.json` sidecar are rejected by the encryption
 workflow; create a fresh backup so source identity and dump integrity are recorded together.
@@ -320,8 +322,9 @@ or actual server identity that is missing, mismatched or production-like fails c
 
 ### Recovery procedure
 
-Status: **Implemented and unit-tested for safety/schema logic.** An end-to-end restore is
-**NOT EXECUTED** until an authorized isolated test database and service configuration are provided.
+Status: **Implemented and tested with mocked safety/schema dependencies.** The restore workflow
+is exercised without a database connection; an end-to-end restore is **NOT EXECUTED** until an
+authorized isolated test database and service configuration are provided.
 
 Before running recovery, an administrator must configure an approved service entry in
 `PGSERVICEFILE` with one `host`, one `port`, and `sslmode=verify-full`. Set `PGSERVICE` and the

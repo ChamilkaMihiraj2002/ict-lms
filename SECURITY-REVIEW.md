@@ -8,6 +8,10 @@ This review records implementation risks found in the R4 branch. All six finding
 addressed in the implementation and regression tests on this branch. Production connectivity,
 restoration, credential changes and backup uploads were not performed.
 
+These six findings concern security-control implementation. They are distinct from the separate
+SonarCloud new-code coverage gate; its PowerShell coverage gap and CI/reporting correction are
+recorded below. Unit tests and mocked script tests do not constitute a live backup or restore.
+
 ## Findings
 
 | # | Severity | File and lines | Finding | Confidence |
@@ -44,6 +48,18 @@ restoration, credential changes and backup uploads were not performed.
 | 4 | Restore compares every Prisma model table and repository migration state before writing success metadata. |
 | 5 | Backup and recovery metadata record verified non-secret source and target identities; source hashes and timestamps are linked through encryption and verification. |
 | 6 | `.env.example` contains one unmistakable replacement placeholder for `DATABASE_URL`. |
+
+## SonarCloud coverage follow-up
+
+The CI workflow now runs the PowerShell guardrails with Pester code coverage, converts the
+resulting JaCoCo line data to SonarCloud's generic coverage format, and imports it alongside the
+Vitest LCOV report. PowerShell files remain in Sonar source analysis; no source files or coverage
+requirements are excluded.
+
+The PowerShell script tests invoke the backup, encryption, verification and restore flows with
+mocked PostgreSQL commands and a local 7-Zip shim. They do not connect to a database or perform
+real encryption or restoration. The SonarCloud Quality Gate must be re-evaluated by CI after this
+change; local test success alone does not establish that the gate has passed.
 
 ## Review basis
 
