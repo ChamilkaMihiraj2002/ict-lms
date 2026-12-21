@@ -104,3 +104,71 @@ The static access-policy test validates:
 
 These tests supplement the existing route and integration tests that exercise `401` and `403`
 responses.
+
+## T4.2 - Database Credential Exposure
+
+### Existing implementation
+
+- `DATABASE_URL` is used by Prisma, the seed script and the PostgreSQL adapter.
+- `.env`, `.env.local` and other `.env*` files are ignored by Git, except for the example file.
+- `.env.example` contains placeholders and is not a credential source.
+- Existing API error handling returns generic database failure messages and logs an opaque
+  request failure message.
+- The repository had no explicit PostgreSQL certificate-validation configuration.
+
+### Implemented repository improvements
+
+- Added a shared PostgreSQL pool configuration with:
+  - required `DATABASE_URL`;
+  - bounded pool and connection timeout settings;
+  - `rejectUnauthorized: true`;
+  - rejection of `sslmode=disable` and insecure false SSL settings;
+  - optional `DATABASE_SSL_MODE`, `DATABASE_CA_CERT` and `DATABASE_CA_CERT_PATH`;
+  - production TLS default of `require`.
+- Applied the shared configuration to the application Prisma adapter and seed script.
+- Updated `.env.example` with placeholders and safe variable names.
+
+### Supabase connection compatibility
+
+Status: **Documented but not configured**.
+
+Before production deployment, the database administrator must identify whether the deployment
+uses Supabase's direct or pooler endpoint and whether a custom CA is required by that endpoint.
+Use the matching `DATABASE_URL` from Supabase in server-side deployment environment variables.
+The URL may include `sslmode=require`, `verify-full` or the equivalent approved mode.
+
+Do not enable `sslmode=disable`, set `rejectUnauthorized=false`, or add a broad certificate bypass.
+If Supabase certificate validation requires an explicit CA, configure `DATABASE_CA_CERT` or a secret
+mounted file referenced by `DATABASE_CA_CERT_PATH`; never place a real certificate or key in Git.
+
+### Environment variable and secret lifecycle
+
+Deployment operators must:
+
+1. store `DATABASE_URL` as an encrypted platform secret;
+2. grant access only to required application and migration roles;
+3. never expose it to a browser or `NEXT_PUBLIC_*` variable;
+4. use separate migration and application credentials where supported;
+5. change both the database password and environment secret together during rotation;
+6. verify application health and revoke the old credential after rollback is no longer possible;
+7. remove old credentials from deployment logs and secret history.
+
+Actual secret values must not be pasted into this repository or chat. No password reset or
+production credential change is performed here.
+
+### Secret exposure checks
+
+The repository should be checked with:
+
+- `git grep -n -E '(postgresql://[^[:space:]]+:[^[:space:]]+@|DATABASE_URL=)'`
+- a secret-scanning tool approved by the team;
+- review of Git history for committed `.env` or credential files.
+
+The team should use placeholders in `.env.example` and audit CI logs before enabling verbose
+database logging.
+
+### T4.2 test cases
+
+Unit tests cover missing `DATABASE_URL`, rejected disable modes, certificate-validation defaults,
+pool limits and connection timeouts. Production secret values and live database connections are
+not used.
