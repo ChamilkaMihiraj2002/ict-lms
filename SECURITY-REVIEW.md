@@ -1,7 +1,7 @@
 # R4 Security Review Findings
 
-**Reviewed:** 2026-12-21  
-**Branch:** `security/r4-data-protection-225127G`  
+**Reviewed:** 2026-12-21
+**Branch:** `security/r4-data-protection-225127G`
 **Scope:** Restore target safety, PostgreSQL TLS configuration, environment examples, and backup integrity.
 
 This review records implementation risks found in the R4 branch. Findings are not corrected by
