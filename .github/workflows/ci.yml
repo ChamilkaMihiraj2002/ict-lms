@@ -37,8 +37,7 @@ jobs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force
-        Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+        Install-PSResource -Name Pester -Version 5.7.1 -Scope CurrentUser -TrustRepository
         Import-Module Pester -RequiredVersion 5.7.1 -Force
         New-Item -ItemType Directory -Path coverage -Force | Out-Null
         $configuration = New-PesterConfiguration
