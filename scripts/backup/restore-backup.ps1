@@ -3,41 +3,65 @@ param(
     [string]$EncryptedBackup,
     [Parameter(Mandatory = $true)]
     [string]$TargetDatabaseName,
-    [Parameter(Mandatory = $true)]
-    [string]$ConfirmationText,
     [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "backup-security.ps1")
 
-# Safe database recovery workflow. This script is limited to explicitly named test/staging databases.
-
-if ($ConfirmationText -ne "RESTORE INTO TEST DATABASE") {
-    throw "Restore cancelled. The exact confirmation text is required."
+if ([string]::IsNullOrWhiteSpace($env:PGSERVICE) -or
+    [string]::IsNullOrWhiteSpace($env:PGSERVICEFILE)) {
+    throw "Set PGSERVICE and PGSERVICEFILE to an approved test/staging service."
 }
 
-if (-not ($TargetDatabaseName -match "(?i)(test|staging)") -or
-    ($TargetDatabaseName -match "(?i)(prod|production|main|primary)")) {
-    throw "Refusing an unsafe target name. Use an explicitly named test or staging database."
+$Overrides = @{
+    PGHOST = $env:PGHOST
+    PGHOSTADDR = $env:PGHOSTADDR
+    PGPORT = $env:PGPORT
+    PGDATABASE = $env:PGDATABASE
+    PGSSLMODE = $env:PGSSLMODE
+    PGSSLROOTCERT = $env:PGSSLROOTCERT
+    PGSSLCERT = $env:PGSSLCERT
+    PGSSLKEY = $env:PGSSLKEY
 }
 
-if ([string]::IsNullOrWhiteSpace($env:PGSERVICE)) {
-    throw "PGSERVICE is not configured."
-}
+$Target = Resolve-R4RestoreTarget `
+    -ServiceName $env:PGSERVICE `
+    -AllowedServiceName $env:R4_RESTORE_ALLOWED_SERVICE `
+    -ServiceFile $env:PGSERVICEFILE `
+    -AllowedHost $env:R4_RESTORE_ALLOWED_HOST `
+    -AllowedServerAddress $env:R4_RESTORE_ALLOWED_SERVER_ADDRESS `
+    -AllowedServerPort $env:R4_RESTORE_ALLOWED_SERVER_PORT `
+    -TargetDatabaseName $TargetDatabaseName `
+    -AllowedDatabaseName $env:R4_RESTORE_ALLOWED_DATABASE `
+    -EnvironmentOverrides $Overrides
 
-if (-not (Test-Path -LiteralPath $EncryptedBackup)) {
+if (-not (Test-Path -LiteralPath $EncryptedBackup -PathType Leaf)) {
     throw "Encrypted backup does not exist."
 }
-
-if (-not (Get-Command pg_restore -ErrorAction SilentlyContinue)) {
-    throw "pg_restore is not installed or is not available in PATH."
-}
-
-if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
-    throw "psql is not installed or is not available in PATH."
-}
-
-if (-not (Test-Path -LiteralPath $SevenZip)) {
+if (-not (Test-Path -LiteralPath $SevenZip -PathType Leaf)) {
     throw "7-Zip executable not found."
+}
+foreach ($tool in @("pg_restore", "psql")) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "$tool is not installed or is not available in PATH."
+    }
+}
+
+$EncryptionMetadataPath = "$EncryptedBackup.metadata.json"
+if (-not (Test-Path -LiteralPath $EncryptionMetadataPath -PathType Leaf)) {
+    throw "Encrypted backup metadata is missing."
+}
+try {
+    $EncryptionMetadata = Get-Content -LiteralPath $EncryptionMetadataPath -Raw | ConvertFrom-Json
+    $ArchiveItem = Get-Item -LiteralPath $EncryptedBackup
+    $ArchiveHash = (Get-FileHash -LiteralPath $EncryptedBackup -Algorithm SHA256).Hash
+    $ValidatedMetadata = Assert-R4EncryptedMetadata `
+        -Metadata $EncryptionMetadata `
+        -FileSizeBytes $ArchiveItem.Length `
+        -Sha256 $ArchiveHash
+    $SourceIdentity = $ValidatedMetadata.SourceIdentity
+} catch {
+    throw "Encrypted backup metadata is invalid."
 }
 
 & $SevenZip t $EncryptedBackup
@@ -58,52 +82,90 @@ try {
     if ($DumpFiles.Count -ne 1) {
         throw "Expected exactly one PostgreSQL dump in the encrypted archive."
     }
+    $DumpFile = $DumpFiles[0]
+    $DumpHash = (Get-FileHash -LiteralPath $DumpFile.FullName -Algorithm SHA256).Hash
+    if ($DumpFile.Length -ne $ValidatedMetadata.SourceFileSizeBytes -or
+        $DumpHash -cne $ValidatedMetadata.SourceSha256) {
+        throw "Extracted database dump does not match its source metadata."
+    }
 
-    $DumpFile = $DumpFiles[0].FullName
-
-    & pg_restore --list $DumpFile | Out-Null
+    & pg_restore --list $DumpFile.FullName 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "PostgreSQL dump archive validation failed."
     }
 
-    $StartedAt = Get-Date
-    $TargetConnection = "service=$env:PGSERVICE dbname=$TargetDatabaseName"
+    $Connection = "service=$($Target.ServiceName) dbname=$($Target.DatabaseName)"
+    $ActualIdentity = Get-R4PostgresIdentity `
+        -ServiceName $Target.ServiceName `
+        -DatabaseName $Target.DatabaseName
+    Assert-R4VerifiedTarget -Expected $Target -Actual $ActualIdentity
 
+    Write-Host "Verified restore target:"
+    Write-Host "Service: $($Target.ServiceName)"
+    Write-Host "Configured host: $($Target.ConfiguredHost)"
+    Write-Host "Server address: $($ActualIdentity.ServerAddress):$($ActualIdentity.ServerPort)"
+    Write-Host "Database: $($ActualIdentity.DatabaseName)"
+    $Confirmation = Read-Host "Type 'RESTORE $($ActualIdentity.DatabaseName) ON $($ActualIdentity.ServerAddress)' to continue"
+    Assert-R4RestoreConfirmation -Confirmation $Confirmation -Identity $ActualIdentity
+
+    $ExpectedSchema = Get-R4ExpectedSchema `
+        -SchemaFile (Join-Path $PSScriptRoot "..\..\prisma\schema.prisma") `
+        -MigrationsDirectory (Join-Path $PSScriptRoot "..\..\prisma\migrations")
+    $StartedAt = Get-Date
     & pg_restore `
-        --dbname="$TargetConnection" `
+        --dbname="$Connection" `
         --clean `
         --if-exists `
         --no-owner `
         --no-acl `
         --exit-on-error `
-        $DumpFile
+        $DumpFile.FullName
 
     if ($LASTEXITCODE -ne 0) {
         throw "Database restoration failed."
     }
 
-    $PublicTableCount = (& psql "$TargetConnection" -v ON_ERROR_STOP=1 -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';").Trim()
+    $RestoredIdentity = Get-R4PostgresIdentity `
+        -ServiceName $Target.ServiceName `
+        -DatabaseName $Target.DatabaseName
+    Assert-R4VerifiedTarget -Expected $Target -Actual $RestoredIdentity
+
+    $SchemaOutput = & psql -X -A -t -F '|' -v ON_ERROR_STOP=1 `
+        --dbname $Connection `
+        -c (Get-R4SchemaVerificationQuery) 2>$null
     if ($LASTEXITCODE -ne 0) {
-        throw "Post-restoration database verification failed."
+        throw "Post-restoration schema and migration verification query failed."
+    }
+    $SchemaCheck = Test-R4RestoredSchema `
+        -VerificationRows @($SchemaOutput) `
+        -ExpectedTables $ExpectedSchema.Tables `
+        -ExpectedMigrations $ExpectedSchema.Migrations
+    if (-not $SchemaCheck.Valid) {
+        throw "Restored database is missing expected tables or successful migrations, or contains failed migrations."
     }
 
     $CompletedAt = Get-Date
+    $RestoredIdentity | Add-Member -NotePropertyName ConfiguredHost -NotePropertyValue $Target.ConfiguredHost
     $RecoveryMetadata = [ordered]@{
         startedAt = $StartedAt.ToUniversalTime().ToString("o")
         completedAt = $CompletedAt.ToUniversalTime().ToString("o")
         durationSeconds = [Math]::Round(($CompletedAt - $StartedAt).TotalSeconds, 3)
-        targetDatabaseName = $TargetDatabaseName
-        archive = $EncryptedBackup
-        archiveSha256 = (Get-FileHash -LiteralPath $EncryptedBackup -Algorithm SHA256).Hash
+        archiveFile = (Split-Path -Leaf $EncryptedBackup)
+        archiveSha256 = $ArchiveHash
+        sourceBackupTimestamp = $ValidatedMetadata.SourceBackupTimestamp
+        sourceSha256 = $ValidatedMetadata.SourceSha256
+        sourceIdentity = $SourceIdentity
+        targetIdentity = ConvertTo-R4PublicIdentity $RestoredIdentity
         archiveValidation = "PASSED"
         restoreValidation = "PASSED"
-        publicTableCount = [int]$PublicTableCount
+        schemaValidation = "PASSED"
+        publicTableCount = $SchemaCheck.PublicTableCount
+        verifiedMigrationCount = $ExpectedSchema.Migrations.Count
     }
-
     $MetadataFile = Join-Path $PSScriptRoot ("recovery-" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".json")
-    $RecoveryMetadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $MetadataFile -Encoding UTF8
+    $RecoveryMetadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $MetadataFile -Encoding UTF8
 
-    Write-Host "Post-restoration public table count: $PublicTableCount"
+    Write-Host "Post-restoration schema and migration checks passed."
     Write-Host "Recovery metadata: $MetadataFile"
 }
 finally {
