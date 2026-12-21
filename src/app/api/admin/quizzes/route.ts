@@ -1,11 +1,23 @@
-import { requireUser, apiError } from '@/server/auth/authorization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/server/db/prisma';
-import { writeAuditEvent } from '@/server/audit/audit';
+import { writeAdminAuditEvent } from '@/server/audit/audit';
+import {
+  requireAdminActor,
+  handleAdminRouteError,
+  handleAdminDeleteRequest,
+  buildQuizQuestionsData,
+} from '@/server/admin/route-helpers';
+import { validateRequest } from "@/server/validation/request";
+
+import {
+  createQuizSchema,
+  updateQuizSchema,
+} from "@/server/validation/schemas";
 
 export async function GET() {
   try {
-    await requireUser('ADMIN');
+    await requireAdminActor();
+
     const quizzes = await prisma.quiz.findMany({
       include: {
         course: true,
@@ -13,177 +25,163 @@ export async function GET() {
       },
       orderBy: { id: 'desc' },
     });
+
     return NextResponse.json(quizzes);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Fetch admin quizzes error');
-    return NextResponse.json({ error: 'Failed to fetch quizzes' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      'Fetch admin quizzes error',
+      'Failed to fetch quizzes'
+    );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
-    const body = await request.json();
+    const actor = await requireAdminActor();
+
+    const validation = await validateRequest(
+      request,
+      createQuizSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
+
     const {
       courseId,
       title,
       description,
       grade,
-      medium = 'ENGLISH',
-      durationMinutes = 10,
-      passingScore = 70,
-      questions = [],
-    } = body;
-
-    if (!courseId || !title || !description || questions.length === 0) {
-      return NextResponse.json(
-        { error: 'Course, quiz title, description, and at least 1 question are required.' },
-        { status: 400 }
-      );
-    }
+      medium,
+      durationMinutes,
+      passingScore,
+      questions,
+    } = validation.data;
 
     const quiz = await prisma.quiz.create({
       data: {
         courseId,
         title,
         description,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        durationMinutes: parseInt(String(durationMinutes), 10),
-        passingScore: parseInt(String(passingScore), 10),
+        grade,
+        medium,
+        durationMinutes,
+        passingScore,
         questions: {
-          create: questions.map((q: any) => ({
-            text: q.text,
-            type: q.type || 'single',
-            options: q.options,
-            correctAnswers: q.correctAnswers,
-            explanation: q.explanation || '',
-          })),
+          create: buildQuizQuestionsData(questions),
         },
       },
       include: {
         questions: true,
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'CREATE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: quiz.id,
-      details: { title: quiz.title, grade: quiz.grade, medium: quiz.medium },
-    });
+
+    await writeAdminAuditEvent(
+      actor.id,
+      "CREATE_QUIZ",
+      "QUIZ",
+      quiz.id,
+      {
+        title: quiz.title,
+        grade: quiz.grade,
+        medium: quiz.medium,
+      },
+    );
 
     return NextResponse.json(quiz);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Create quiz API error');
-    return NextResponse.json({ error: 'Failed to create quiz' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      "Create quiz API error",
+      "Failed to create quiz",
+    );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
-    const body = await request.json();
+    const actor = await requireAdminActor();
+
+    const validation = await validateRequest(
+      request,
+      updateQuizSchema,
+    );
+
+    if (!validation.success) {
+      return validation.response;
+    }
+
     const {
       id,
       courseId,
       title,
       description,
       grade,
-      medium = 'ENGLISH',
-      durationMinutes = 10,
-      passingScore = 70,
-      questions = [],
-    } = body;
+      medium,
+      durationMinutes,
+      passingScore,
+      questions,
+    } = validation.data;
 
-    if (!id || !courseId || !title || !description || questions.length === 0) {
-      return NextResponse.json(
-        { error: 'Quiz ID, course, title, description, and questions are required.' },
-        { status: 400 }
-      );
-    }
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        await tx.question.deleteMany({
+          where: { quizId: id },
+        });
 
-    // Delete existing questions for this quiz and recreate updated ones
-    await prisma.question.deleteMany({
-      where: { quizId: id },
-    });
-
-    const updated = await prisma.quiz.update({
-      where: { id },
-      data: {
-        courseId,
-        title,
-        description,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        durationMinutes: parseInt(String(durationMinutes), 10),
-        passingScore: parseInt(String(passingScore), 10),
-        questions: {
-          create: questions.map((q: any) => ({
-            text: q.text,
-            type: q.type || 'single',
-            options: q.options,
-            correctAnswers: q.correctAnswers,
-            explanation: q.explanation || '',
-          })),
-        },
+        return tx.quiz.update({
+          where: { id },
+          data: {
+            courseId,
+            title,
+            description,
+            grade,
+            medium,
+            durationMinutes,
+            passingScore,
+            questions: {
+              create:
+                buildQuizQuestionsData(questions),
+            },
+          },
+          include: {
+            questions: true,
+          },
+        });
       },
-      include: {
-        questions: true,
+    );
+
+    await writeAdminAuditEvent(
+      actor.id,
+      "UPDATE_QUIZ",
+      "QUIZ",
+      updated.id,
+      {
+        grade: updated.grade,
+        medium: updated.medium,
+        title: updated.title,
       },
-    });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'UPDATE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: updated.id,
-      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
-    });
+    );
 
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Update quiz API error');
-    return NextResponse.json({ error: 'Failed to update quiz' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      "Update quiz API error",
+      "Failed to update quiz",
+    );
   }
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireUser('ADMIN');
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'Quiz ID is required' }, { status: 400 });
-    }
-
-    await prisma.quiz.delete({
-      where: { id },
-    });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'DELETE_QUIZ',
-      outcome: 'SUCCESS',
-      resourceType: 'QUIZ',
-      resourceId: id,
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Delete quiz error');
-    return NextResponse.json({ error: 'Failed to delete quiz' }, { status: 500 });
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: 'Quiz ID is required',
+    auditAction: 'DELETE_QUIZ',
+    resourceType: 'QUIZ',
+    deleteRecord: (id) => prisma.quiz.delete({ where: { id } }),
+    logMessage: 'Delete quiz error',
+    responseMessage: 'Failed to delete quiz',
+  });
 }

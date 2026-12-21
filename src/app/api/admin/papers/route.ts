@@ -1,133 +1,124 @@
-import { requireUser, apiError } from '@/server/auth/authorization';
-import { NextResponse } from 'next/server';
-import { prisma } from '@/server/db/prisma';
-import { writeAuditEvent } from '@/server/audit/audit';
+import { NextResponse } from "next/server";
+import { prisma } from "@/server/db/prisma";
+import { writeAdminAuditEvent } from "@/server/audit/audit";
+import {
+  requireAdminActor,
+  handleAdminRouteError,
+  handleAdminDeleteRequest,
+} from "@/server/admin/route-helpers";
+import { validateRequest } from "@/server/validation/request";
+
+import {
+  createPaperSchema,
+  updatePaperSchema,
+} from "@/server/validation/schemas";
 
 export async function GET() {
   try {
-    await requireUser('ADMIN');
+    await requireAdminActor();
+
     const papers = await prisma.paper.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
     });
+
     return NextResponse.json(papers);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Admin fetch papers error');
-    return NextResponse.json({ error: 'Failed to fetch papers' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      "Admin fetch papers error",
+      "Failed to fetch papers",
+    );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
-    const { title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
+    const actor = await requireAdminActor();
 
-    if (!title || !grade || !driveUrl) {
-      return NextResponse.json(
-        { error: 'Paper title, grade, and Google Drive URL are required.' },
-        { status: 400 }
-      );
+    const validation = await validateRequest(request, createPaperSchema);
+
+    if (!validation.success) {
+      return validation.response;
     }
+
+    const { title, grade, medium, year, driveUrl, description } =
+      validation.data;
 
     const paper = await prisma.paper.create({
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        year: year ? parseInt(String(year), 10) : undefined,
+        grade,
+        medium,
+        year,
         driveUrl,
         description,
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'CREATE_PAPER',
-      outcome: 'SUCCESS',
-      resourceType: 'PAPER',
-      resourceId: paper.id,
-      details: { title: paper.title, grade: paper.grade, medium: paper.medium },
+
+    await writeAdminAuditEvent(actor.id, "CREATE_PAPER", "PAPER", paper.id, {
+      title: paper.title,
+      grade: paper.grade,
+      medium: paper.medium,
     });
 
     return NextResponse.json(paper);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Create paper API error');
-    return NextResponse.json({ error: 'Failed to create paper' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      "Create paper API error",
+      "Failed to create paper",
+    );
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const actor = await requireUser('ADMIN');
-    const { id, title, grade, medium = 'ENGLISH', year, driveUrl, description } = await request.json();
+    const actor = await requireAdminActor();
 
-    if (!id || !title || !grade || !driveUrl) {
-      return NextResponse.json(
-        { error: 'Paper ID, title, grade, and Google Drive URL are required.' },
-        { status: 400 }
-      );
+    const validation = await validateRequest(request, updatePaperSchema);
+
+    if (!validation.success) {
+      return validation.response;
     }
+
+    const { id, title, grade, medium, year, driveUrl, description } =
+      validation.data;
 
     const updated = await prisma.paper.update({
       where: { id },
       data: {
         title,
-        grade: parseInt(String(grade), 10),
-        medium: medium === 'SINHALA' ? 'SINHALA' : 'ENGLISH',
-        year: year ? parseInt(String(year), 10) : undefined,
+        grade,
+        medium,
+        year,
         driveUrl,
         description,
       },
     });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'UPDATE_PAPER',
-      outcome: 'SUCCESS',
-      resourceType: 'PAPER',
-      resourceId: updated.id,
-      details: { grade: updated.grade, medium: updated.medium, title: updated.title },
+
+    await writeAdminAuditEvent(actor.id, "UPDATE_PAPER", "PAPER", updated.id, {
+      grade: updated.grade,
+      medium: updated.medium,
+      title: updated.title,
     });
 
     return NextResponse.json(updated);
   } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Update paper API error');
-    return NextResponse.json({ error: 'Failed to update paper' }, { status: 500 });
+    return handleAdminRouteError(
+      error,
+      "Update paper API error",
+      "Failed to update paper",
+    );
   }
 }
 
 export async function DELETE(request: Request) {
-  try {
-    const actor = await requireUser('ADMIN');
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'Paper ID is required' }, { status: 400 });
-    }
-
-    await prisma.paper.delete({
-      where: { id },
-    });
-    await writeAuditEvent({
-      actorId: actor.id,
-      category: 'ADMINISTRATION',
-      action: 'DELETE_PAPER',
-      outcome: 'SUCCESS',
-      resourceType: 'PAPER',
-      resourceId: id,
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    const authError = apiError(error);
-    if (authError) return authError;
-    console.error('Delete paper error');
-    return NextResponse.json({ error: 'Failed to delete paper' }, { status: 500 });
-  }
+  return handleAdminDeleteRequest(request, {
+    missingIdMessage: "Paper ID is required",
+    auditAction: "DELETE_PAPER",
+    resourceType: "PAPER",
+    deleteRecord: (id) => prisma.paper.delete({ where: { id } }),
+    logMessage: "Delete paper error",
+    responseMessage: "Failed to delete paper",
+  });
 }

@@ -30,7 +30,23 @@ export async function writeAuditEvent(input: AuditEventInput): Promise<void> {
     await createRepeatedLoginIncident(event.id);
   }
 }
-
+export async function writeAdminAuditEvent(
+  actorId: string,
+  action: string,
+  resourceType: string,
+  resourceId: string,
+  details?: Record<string, unknown>,
+): Promise<void> {
+  return writeAuditEvent({
+    actorId,
+    category: 'ADMINISTRATION',
+    action,
+    outcome: 'SUCCESS',
+    resourceType,
+    resourceId,
+    details,
+  });
+}
 async function createRepeatedLoginIncident(eventId: string): Promise<void> {
   const windowStart = new Date(Date.now() - 10 * 60 * 1000);
   const failures = await prisma.auditEvent.findMany({
