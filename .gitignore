@@ -43,3 +43,6 @@ next-env.d.ts
 # Isolated integration-test build output
 .next-test/
 !.env.example
+.env
+.env.*
+/env

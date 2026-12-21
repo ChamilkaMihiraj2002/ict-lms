@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireUser, apiError } from '@/server/auth/authorization';
 import { writeAdminAuditEvent } from '@/server/audit/audit';
-
+import { idSchema } from "@/server/validation/schemas";
 /**
  * Require an authenticated administrator.
  */
@@ -68,14 +68,24 @@ export async function handleAdminDeleteRequest(
 ) {
   try {
     const actor = await requireAdminActor();
-    const id = new URL(request.url).searchParams.get('id');
+// T3.4: Validate query parameters before database operations.
+const rawId = new URL(request.url)
+  .searchParams.get("id");
 
-    if (!id) {
-      return NextResponse.json(
-        { error: options.missingIdMessage },
-        { status: 400 }
-      );
-    }
+const validation = idSchema.safeParse(rawId);
+
+if (!validation.success) {
+  return NextResponse.json(
+    {
+      error: rawId
+        ? "Invalid resource ID"
+        : options.missingIdMessage,
+    },
+    { status: 400 },
+  );
+}
+
+const id = validation.data;
 
     await options.deleteRecord(id);
     await writeAdminAuditEvent(

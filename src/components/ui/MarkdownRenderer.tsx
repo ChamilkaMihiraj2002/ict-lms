@@ -1,22 +1,84 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeRaw from 'rehype-raw';
-import { FileCode, Play, Terminal, Sparkles } from 'lucide-react';
+import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import DOMPurify from "isomorphic-dompurify";
+import { FileCode, Play, Terminal, Sparkles } from "lucide-react";
+import { SandboxedCode } from "./SandboxedCode";
+import { getSafeWebUrl } from "@/lib/safe-url";
+
+// T3.1: Sanitize untrusted HTML using an explicit allowlist.
+function sanitizeHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "p",
+      "br",
+      "hr",
+      "strong",
+      "b",
+      "em",
+      "i",
+      "u",
+      "ul",
+      "ol",
+      "li",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
+      "blockquote",
+      "pre",
+      "code",
+      "sub",
+      "sup",
+      "div",
+      "span",
+    ],
+
+    ALLOWED_ATTR: ["colspan", "rowspan"],
+
+    FORBID_TAGS: [
+      "script",
+      "iframe",
+      "object",
+      "embed",
+      "form",
+      "style",
+      "svg",
+      "math",
+    ],
+
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+  });
+}
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
 }
 
-export function MarkdownRenderer({ content, className = '' }: MarkdownRendererProps) {
+export function MarkdownRenderer({
+  content,
+  className = "",
+}: MarkdownRendererProps) {
   return (
-    <div className={`prose dark:prose-invert max-w-none text-slate-700 dark:text-slate-300 leading-relaxed text-sm sm:text-base ${className}`}>
+    <div
+      className={`prose dark:prose-invert max-w-none text-slate-700 dark:text-slate-300 leading-relaxed text-sm sm:text-base ${className}`}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw]}
+        skipHtml={true}
+        urlTransform={(url) => getSafeWebUrl(url) ?? ""}
         components={{
           // Headings
           h1: ({ children }) => (
@@ -95,10 +157,14 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
 
           // Emphasis
           strong: ({ children }) => (
-            <strong className="font-bold text-slate-900 dark:text-slate-100">{children}</strong>
+            <strong className="font-bold text-slate-900 dark:text-slate-100">
+              {children}
+            </strong>
           ),
           em: ({ children }) => (
-            <em className="italic text-indigo-600 dark:text-cyan-300">{children}</em>
+            <em className="italic text-indigo-600 dark:text-cyan-300">
+              {children}
+            </em>
           ),
 
           // Blockquotes
@@ -110,14 +176,24 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
           ),
 
           // Lists
-          ul: ({ children }) => <ul className="list-disc list-inside space-y-1.5 my-3 pl-2">{children}</ul>,
-          ol: ({ children }) => <ol className="list-decimal list-inside space-y-1.5 my-3 pl-2">{children}</ol>,
-          li: ({ children }) => <li className="text-slate-700 dark:text-slate-300">{children}</li>,
+          ul: ({ children }) => (
+            <ul className="list-disc list-inside space-y-1.5 my-3 pl-2">
+              {children}
+            </ul>
+          ),
+          ol: ({ children }) => (
+            <ol className="list-decimal list-inside space-y-1.5 my-3 pl-2">
+              {children}
+            </ol>
+          ),
+          li: ({ children }) => (
+            <li className="text-slate-700 dark:text-slate-300">{children}</li>
+          ),
 
           // Links
           a: ({ href, children }) => (
             <a
-              href={href}
+              href={getSafeWebUrl(href)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-indigo-600 dark:text-cyan-400 font-medium underline underline-offset-4 hover:text-indigo-700 dark:hover:text-cyan-300 transition-colors"
@@ -128,9 +204,9 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
 
           // Inline Code & Code Block with Interactive Runner
           code: ({ node, inline, className, children, ...props }: any) => {
-            const match = /language-(\w+)/.exec(className || '');
-            const language = match ? match[1] : '';
-            const codeText = String(children).replace(/\n$/, '');
+            const match = /language-(\w+)/.exec(className || "");
+            const language = match ? match[1] : "";
+            const codeText = String(children).replace(/\n$/, "");
 
             if (!inline && match) {
               return <CodeRunnerBlock code={codeText} language={language} />;
@@ -153,27 +229,24 @@ export function MarkdownRenderer({ content, className = '' }: MarkdownRendererPr
   );
 }
 
-function CodeRunnerBlock({ code, language }: { code: string; language: string }) {
+function CodeRunnerBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language: string;
+}) {
   const [output, setOutput] = useState<string | null>(null);
 
   const handleRunCode = () => {
-    if (language === 'html') {
+    if (language === "html") {
+      setOutput(sanitizeHtml(code));
+    } else if (language === "javascript" || language === "js") {
       setOutput(code);
-    } else if (language === 'python') {
-      setOutput('Output:\nStudent: Kavindi, Passed: True\nMarks: 85 (Grade: Distinction)\nProgram executed successfully (Exit Code 0)');
-    } else if (language === 'javascript' || language === 'js') {
-      try {
-        let logs: string[] = [];
-        const originalLog = console.log;
-        console.log = (...args) => logs.push(args.join(' '));
-        new Function(code)();
-        console.log = originalLog;
-        setOutput(logs.join('\n') || 'Program executed successfully (Exit code 0)');
-      } catch (err: any) {
-        setOutput(`Error: ${err.message}`);
-      }
+    } else if (language === "python") {
+      setOutput("Python execution is not supported in the browser.");
     } else {
-      setOutput(`Ran ${language} code successfully.`);
+      setOutput(`Execution is not supported for ${language}.`);
     }
   };
 
@@ -187,6 +260,7 @@ function CodeRunnerBlock({ code, language }: { code: string; language: string })
             {language} Snippet
           </span>
           <button
+            type="button"
             onClick={handleRunCode}
             className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-indigo-600/30"
           >
@@ -201,16 +275,15 @@ function CodeRunnerBlock({ code, language }: { code: string; language: string })
       </div>
 
       {/* Code Runner Execution Box */}
-      {output && (
+      {output !== null && (
         <div className="p-4 rounded-2xl bg-slate-900 border border-cyan-500/40 text-xs font-mono space-y-2 text-slate-200 shadow-lg">
           <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
             <Terminal className="w-3.5 h-3.5" /> Interactive Output Preview
           </div>
-          {language === 'html' ? (
-            <div
-              className="p-4 bg-white text-slate-900 rounded-xl border border-slate-300 font-sans leading-relaxed"
-              dangerouslySetInnerHTML={{ __html: output }}
-            />
+          {language === "html" ? (
+            <SandboxedCode code={sanitizeHtml(output)} language="html" />
+          ) : language === "javascript" || language === "js" ? (
+            <SandboxedCode code={output} language="javascript" />
           ) : (
             <pre className="text-emerald-400 whitespace-pre-wrap">{output}</pre>
           )}

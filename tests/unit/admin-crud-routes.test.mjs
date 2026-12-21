@@ -7,6 +7,7 @@ vi.mock('@/server/auth/authorization', () => ({
 
 vi.mock('@/server/db/prisma', () => ({
   prisma: {
+    $transaction: vi.fn(),
     course: {
       findMany: vi.fn(),
       create: vi.fn(),
@@ -71,8 +72,12 @@ function request(method, body, url = 'https://example.org/api/admin') {
 }
 
 describe('admin CRUD routes', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
+beforeEach(() => {
+  vi.resetAllMocks();
+
+  prisma.$transaction.mockImplementation(
+    async (callback) => callback(prisma)
+  );
     requireUser.mockResolvedValue(admin);
     apiError.mockReturnValue(null);
     writeAdminAuditEvent.mockResolvedValue(undefined);
@@ -184,7 +189,7 @@ describe('admin CRUD routes', () => {
     const response = await courses.POST(request('POST', {
       title: 'Algebra',
       grade: '10',
-      category: 'Mathematics',
+      category: 'Programming',
       description: 'Foundations',
     }));
 
@@ -195,7 +200,7 @@ describe('admin CRUD routes', () => {
         title: 'Algebra',
         grade: 10,
         medium: 'ENGLISH',
-        category: 'Mathematics',
+        category: 'Programming',
         description: 'Foundations',
         iconName: 'BookOpen',
         bannerGradient: 'from-blue-600 to-cyan-500',
@@ -334,8 +339,11 @@ describe('admin CRUD routes', () => {
       grade: '10',
       questions: [{
         text: '2 + 2?',
-        options: ['3', '4'],
-        correctAnswers: ['4'],
+        options: [
+  { id: 1, text: '3' },
+  { id: 2, text: '4' },
+],
+correctAnswers: [2],
       }],
     }));
 
@@ -350,14 +358,17 @@ describe('admin CRUD routes', () => {
         durationMinutes: 10,
         passingScore: 70,
         questions: {
-          create: [{
-            text: '2 + 2?',
-            type: 'single',
-            options: ['3', '4'],
-            correctAnswers: ['4'],
-            explanation: '',
-          }],
-        },
+  create: [{
+    text: '2 + 2?',
+    type: 'single',
+    options: [
+      { id: 1, text: '3' },
+      { id: 2, text: '4' },
+    ],
+    correctAnswers: [2],
+    explanation: '',
+  }],
+},
       },
       include: { questions: true },
     });
@@ -390,7 +401,12 @@ describe('admin CRUD routes', () => {
       title: 'Updated',
       order: '2',
       durationMinutes: '30',
-      sections: ['Practice'],
+      sections: [
+  {
+    heading: 'Practice',
+    text: 'Practice content',
+  },
+],
       subLessons: [],
     }));
 
@@ -404,7 +420,12 @@ describe('admin CRUD routes', () => {
         title: 'Updated',
         order: 2,
         durationMinutes: 30,
-        sections: ['Practice'],
+        sections: [
+  {
+    heading: 'Practice',
+    text: 'Practice content',
+  },
+],
         subLessons: { create: [] },
       },
     });
@@ -426,8 +447,11 @@ describe('admin CRUD routes', () => {
       questions: [{
         text: 'Choose one',
         type: 'multiple',
-        options: ['A', 'B'],
-        correctAnswers: ['A', 'B'],
+        options: [
+  { id: 1, text: 'A' },
+  { id: 2, text: 'B' },
+],
+correctAnswers: [1, 2],
         explanation: 'Both are correct',
       }],
     }));
@@ -450,8 +474,11 @@ describe('admin CRUD routes', () => {
           create: [{
             text: 'Choose one',
             type: 'multiple',
-            options: ['A', 'B'],
-            correctAnswers: ['A', 'B'],
+            options: [
+  { id: 1, text: 'A' },
+  { id: 2, text: 'B' },
+],
+correctAnswers: [1, 2],
             explanation: 'Both are correct',
           }],
         },
@@ -514,7 +541,7 @@ describe('admin CRUD routes', () => {
       id: 'course-1',
       title: 'Updated',
       grade: '12',
-      category: 'Science',
+      category: 'Networking',
       description: 'Updated details',
       iconName: 'Atom',
       bannerGradient: 'from-indigo-500 to-purple-500',
@@ -527,7 +554,7 @@ describe('admin CRUD routes', () => {
         title: 'Updated',
         grade: 12,
         medium: 'ENGLISH',
-        category: 'Science',
+        category: 'Networking',
         description: 'Updated details',
         iconName: 'Atom',
         bannerGradient: 'from-indigo-500 to-purple-500',
@@ -542,7 +569,7 @@ describe('admin CRUD routes', () => {
       id: 'course-1',
       title: 'Updated',
       grade: '12',
-      category: 'Science',
+      category: 'Networking',
       description: 'Updated details',
     }));
 
@@ -552,7 +579,7 @@ describe('admin CRUD routes', () => {
         title: 'Updated',
         grade: 12,
         medium: 'ENGLISH',
-        category: 'Science',
+        category: 'Networking',
         description: 'Updated details',
       },
     });
