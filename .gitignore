@@ -43,6 +43,8 @@ next-env.d.ts
 # Isolated integration-test build output
 .next-test/
 !.env.example
-.env
-.env.*
-/env
+
+# Database backup files
+scripts/backup/output/
+*.dump
+*.dump.7z
