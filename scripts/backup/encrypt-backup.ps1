@@ -1,12 +1,14 @@
 
+param(
+    [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe",
+    [string]$BackupDirectory = (Join-Path $PSScriptRoot "output")
+)
 $ErrorActionPreference = "Stop"
 
 # ==========================================
 # ICT LMS - Backup Encryption
 # ==========================================
 
-$SevenZip = "C:\Program Files\7-Zip\7z.exe"
-$BackupDirectory = Join-Path $PSScriptRoot "output"
 
 # Check 7-Zip installation.
 if (-not (Test-Path -LiteralPath $SevenZip)) {
@@ -61,8 +63,23 @@ foreach ($BackupFile in $BackupFiles) {
         throw "Encrypted archive was not created correctly."
     }
 
+    $EncryptedSize = (Get-Item -LiteralPath $EncryptedFile).Length
+    $EncryptedHash = (Get-FileHash -LiteralPath $EncryptedFile -Algorithm SHA256).Hash
+    $MetadataFile = "$EncryptedFile.metadata.json"
+    $Metadata = [ordered]@{
+        timestamp = (Get-Date).ToUniversalTime().ToString("o")
+        encryptedFile = $EncryptedFile
+        sourceFile = $BackupFile.FullName
+        fileSizeBytes = $EncryptedSize
+        sha256 = $EncryptedHash
+        encryption = "AES-256"
+        headersEncrypted = $true
+    }
+    $Metadata | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $MetadataFile -Encoding UTF8
+
     Write-Host "Encrypted archive created successfully:"
     Write-Host $EncryptedFile
+    Write-Host "Encrypted archive SHA-256: $EncryptedHash"
 }
 
 Write-Host ""

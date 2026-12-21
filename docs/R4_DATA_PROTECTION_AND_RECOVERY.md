@@ -172,3 +172,69 @@ database logging.
 Unit tests cover missing `DATABASE_URL`, rejected disable modes, certificate-validation defaults,
 pool limits and connection timeouts. Production secret values and live database connections are
 not used.
+
+## T4.3 - Backup Theft or Deletion
+
+### Existing implementation
+
+- `scripts/backup/backup.ps1` creates PostgreSQL custom-format dumps using `PGSERVICE`.
+- `scripts/backup/encrypt-backup.ps1` creates AES-256 7-Zip archives with encrypted headers.
+- `scripts/backup/verify-backup.ps1` tests the encrypted archives.
+- `.gitignore` excludes `scripts/backup/output/`, `*.dump` and `*.dump.7z`.
+
+### Improved repository implementation
+
+- Backup scripts accept a configurable output directory and 7-Zip executable path.
+- The backup script writes timestamped metadata and a log without database credentials.
+- Metadata records UTC timestamp, file size, SHA-256 hash, format and archive validation status.
+- PostgreSQL archive validation is followed by file and hash validation.
+- Encryption metadata records timestamp, source, size, SHA-256 hash and AES-256 headers mode.
+- Verification metadata records timestamp, size, hash and archive test status.
+- Backup and verification failures return a non-zero PowerShell result through script exceptions.
+
+Encryption passwords remain interactive input; scripts contain no password and metadata contains
+no encryption key material.
+
+### Scheduled backup design
+
+Status: **Documented but not configured**.
+
+An authorized infrastructure administrator may schedule:
+
+1. a database dump;
+2. encrypted archive creation;
+3. archive verification;
+4. metadata and SHA-256 publication to the approved operations log;
+5. an optional copy to an approved separate storage location.
+
+Scheduling must run on a controlled Windows host or approved automation runner with `pg_dump`,
+`pg_restore`, PostgreSQL service configuration and 7-Zip available. The schedule must send a
+failure alert and non-zero runner status. Real backup credentials and storage keys must remain
+outside the repository.
+
+### Separate storage design
+
+No cloud provider is approved. The storage design is provider-independent:
+
+- maintain at least one copy outside the application/server filesystem;
+- require encryption at rest and encrypted transport;
+- restrict object access to backup operators and the recovery service account;
+- disable public/list access;
+- retain deployment, storage and key owner separation where practical;
+- log successful and failed writes without logging backup contents or keys;
+- define a restore test copy that is isolated from production.
+
+The team must approve a provider, bucket/container name, network design, retention period and
+role grants before storage is configured.
+
+### Retention and key management
+
+Numerical retention remains a Service Owner decision. Until approved:
+
+- keep local generated files only for the configured operator-approved retention period;
+- record backup age and latest successful verification;
+- use key escrow or a password manager approved by the organization;
+- require at least two trusted recovery custodians for key recovery;
+- rotate encryption passwords periodically and retain the historical key only as required for
+  restoring matching backups;
+- never commit backup keys, passwords or real dump files.

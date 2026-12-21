@@ -1,12 +1,14 @@
 
+param(
+    [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe",
+    [string]$BackupDirectory = (Join-Path $PSScriptRoot "output")
+)
 $ErrorActionPreference = "Stop"
 
 # ==========================================
 # ICT LMS - Encrypted Backup Verification
 # ==========================================
 
-$SevenZip = "C:\Program Files\7-Zip\7z.exe"
-$BackupDirectory = Join-Path $PSScriptRoot "output"
 
 # Check 7-Zip installation.
 if (-not (Test-Path -LiteralPath $SevenZip)) {
@@ -52,6 +54,15 @@ foreach ($File in $EncryptedFiles) {
     }
 
     Write-Host "Verification PASSED: $($File.Name)"
+    $VerificationFile = "$($File.FullName).verification.json"
+    $Verification = [ordered]@{
+        timestamp = (Get-Date).ToUniversalTime().ToString("o")
+        encryptedFile = $File.FullName
+        fileSizeBytes = $File.Length
+        sha256 = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash
+        archiveValidation = "PASSED"
+    }
+    $Verification | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $VerificationFile -Encoding UTF8
 
     $VerifiedCount++
 }
