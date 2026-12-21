@@ -238,3 +238,77 @@ Numerical retention remains a Service Owner decision. Until approved:
 - rotate encryption passwords periodically and retain the historical key only as required for
   restoring matching backups;
 - never commit backup keys, passwords or real dump files.
+
+## T4.4 - Failure to Recover After Data Loss
+
+### Existing implementation
+
+The existing backup scripts produce a PostgreSQL custom-format dump and encrypted 7-Zip archive.
+The previous backup validation used `pg_restore --list`, which proves archive readability but
+not successful restoration.
+
+### Implemented repository improvements
+
+`scripts/backup/restore-backup.ps1` provides a destructive-restore guardrail:
+
+- requires an encrypted archive, explicit target database name and exact confirmation text;
+- refuses target names that do not contain `test` or `staging`;
+- refuses target names containing production-like terms;
+- requires `PGSERVICE` and local `pg_restore`, `psql` and 7-Zip availability;
+- tests the encrypted archive before extraction;
+- extracts exactly one dump to an isolated temporary directory;
+- validates the custom-format archive with `pg_restore --list`;
+- restores only to the explicitly supplied test/staging database;
+- verifies public-schema table availability with `psql`;
+- records recovery duration and the latest recovery metadata.
+
+The script does not create a database, does not accept production-looking names and does not run
+automatically.
+
+### Recovery procedure
+
+Status: **Implemented but not tested** until an authorized test database exists.
+
+1. Obtain approval and identify the isolated test/staging database.
+2. Confirm `PGSERVICE` points to the approved PostgreSQL service.
+3. Verify the encrypted archive and metadata outside the application network.
+4. Run:
+
+   ```powershell
+   .\scripts\backup\restore-backup.ps1 `
+     -EncryptedBackup ".\scripts\backup\output\ict_lms_YYYYMMDD_HHMMSS.dump.7z" `
+     -TargetDatabaseName "ict_lms_recovery_test" `
+     -ConfirmationText "RESTORE INTO TEST DATABASE"
+   ```
+
+5. Record start/end time, archive timestamp, target name, result and public table count.
+6. Compare schema migrations and required tables against the repository baseline.
+7. Run representative record-count and referential-integrity checks.
+8. Confirm that application login, course, progress and quiz read paths work in the test database.
+9. Retain the recovery evidence without credentials or real customer records.
+
+Do not run this script against production or an unknown database.
+
+### RPO and RTO
+
+RPO and RTO numerical targets remain **Pending Service Owner approval**:
+
+- **Approved RPO**: Pending
+- **Approved RTO**: Pending
+- RPO measurement: elapsed time between the latest successfully encrypted and verified backup
+  timestamp and the incident start time.
+- RTO measurement: elapsed time from the recovery incident start to a verified test application
+  accepting read/write traffic on the recovered database.
+- Record actual recovery duration in recovery metadata during authorized tests.
+- Record the latest successfully recoverable backup timestamp separately from failed or
+  unverified backup files.
+
+### Periodic testing checklist
+
+- restore the latest verified encrypted backup into an isolated test database;
+- verify schema migration state;
+- compare representative table counts and referential integrity;
+- verify authentication and a sample student/admin workflow;
+- record actual RPO/RTO measurements if approved targets exist;
+- document failures and remediation, with no production credentials or data;
+- repeat at a Service Owner-approved frequency.
