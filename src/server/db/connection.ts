@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { checkServerIdentity } from 'node:tls';
 
 export type DatabaseEnvironment = {
   DATABASE_URL?: string;
@@ -17,39 +18,67 @@ export function getDatabaseUrl(env: DatabaseEnvironment = process.env) {
   return databaseUrl;
 }
 
-export function getDatabaseSslConfig(
-  env: DatabaseEnvironment = process.env,
-  databaseUrl = getDatabaseUrl(env),
-) {
-  let urlMode: string | null = null;
+function parseDatabaseUrl(databaseUrl: string) {
+  let url: URL;
   try {
-    urlMode = new URL(databaseUrl).searchParams.get('sslmode');
+    url = new URL(databaseUrl);
   } catch {
     throw new Error('DATABASE_URL is not a valid PostgreSQL connection URL.');
   }
 
-  const queryValue = new URL(databaseUrl).searchParams.get('ssl');
-  if (
-    urlMode?.toLowerCase() === 'disable' ||
-    urlMode?.toLowerCase() === 'false' ||
-    queryValue?.toLowerCase() === 'false'
-  ) {
-    throw new Error('Database TLS certificate verification cannot be disabled.');
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+    throw new Error('DATABASE_URL must use the postgres or postgresql protocol.');
   }
 
-  const configuredMode = (
-    env.DATABASE_SSL_MODE?.trim() ||
-    urlMode ||
-    (env.NODE_ENV === 'production' ? 'require' : '')
-  ).toLowerCase();
-
-  if (
-    configuredMode &&
-    !['require', 'verify-ca', 'verify-full'].includes(configuredMode)
-  ) {
-    throw new Error('Unsupported DATABASE_SSL_MODE. Use require, verify-ca or verify-full.');
+  const entries = Array.from(url.searchParams.entries());
+  const sslModes = entries
+    .filter(([key]) => key.toLowerCase() === 'sslmode')
+    .map(([, value]) => value);
+  if (sslModes.length > 1) {
+    throw new Error('DATABASE_URL must not contain multiple sslmode parameters.');
   }
-  if (!configuredMode) return undefined;
+  const urlMode = sslModes[0]?.trim().toLowerCase();
+
+  for (const parameter of ['ssl', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) {
+    if (entries.some(([key]) => key.toLowerCase() === parameter)) {
+      throw new Error(
+        `DATABASE_URL must not contain ${parameter}; configure TLS with DATABASE_SSL_MODE and DATABASE_CA_CERT instead.`,
+      );
+    }
+  }
+
+  return { url, urlMode };
+}
+
+function resolveSslMode(env: DatabaseEnvironment, urlMode: string | undefined) {
+  const environmentMode = env.DATABASE_SSL_MODE?.trim().toLowerCase();
+  if (environmentMode && urlMode && environmentMode !== urlMode) {
+    throw new Error('DATABASE_SSL_MODE and DATABASE_URL sslmode must match.');
+  }
+
+  const mode = environmentMode || urlMode ||
+    (env.NODE_ENV === 'production' ? 'verify-full' : 'disable');
+  if (!['require', 'verify-ca', 'verify-full', 'disable'].includes(mode)) {
+    throw new Error(
+      'Unsupported database SSL mode. Use require, verify-ca or verify-full.',
+    );
+  }
+  if (
+    mode === 'disable' &&
+    (environmentMode !== undefined || urlMode !== undefined || env.NODE_ENV === 'production')
+  ) {
+    throw new Error('Database TLS cannot be disabled by an explicit setting or in production.');
+  }
+  return mode;
+}
+
+export function getDatabaseSslConfig(
+  env: DatabaseEnvironment = process.env,
+  databaseUrl = getDatabaseUrl(env),
+) {
+  const { urlMode } = parseDatabaseUrl(databaseUrl);
+  const mode = resolveSslMode(env, urlMode);
+  if (mode === 'disable') return false;
 
   let ca = env.DATABASE_CA_CERT?.trim();
   if (!ca && env.DATABASE_CA_CERT_PATH?.trim()) {
@@ -63,20 +92,28 @@ export function getDatabaseSslConfig(
   return {
     rejectUnauthorized: true,
     ...(ca ? { ca } : {}),
+    checkServerIdentity:
+      mode === 'verify-ca' ? () => undefined : checkServerIdentity,
   };
 }
 
 export function getDatabasePoolConfig(
   env: DatabaseEnvironment = process.env,
 ) {
-  const connectionString = getDatabaseUrl(env);
-  const ssl = getDatabaseSslConfig(env, connectionString);
+  const databaseUrl = getDatabaseUrl(env);
+  const { url } = parseDatabaseUrl(databaseUrl);
+  const ssl = getDatabaseSslConfig(env, databaseUrl);
+  for (const [key] of Array.from(url.searchParams.entries())) {
+    if (['sslmode', 'ssl'].includes(key.toLowerCase())) {
+      url.searchParams.delete(key);
+    }
+  }
   const maxValue = Number.parseInt(env.DATABASE_POOL_MAX?.trim() || '10', 10);
   const max = Number.isInteger(maxValue) && maxValue > 0 ? maxValue : 10;
 
   return {
-    connectionString,
-    ...(ssl ? { ssl } : {}),
+    connectionString: url.toString(),
+    ssl,
     max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,

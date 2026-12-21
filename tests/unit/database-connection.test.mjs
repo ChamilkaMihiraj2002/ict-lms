@@ -1,8 +1,14 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import pg from 'pg';
 import {
   getDatabasePoolConfig,
   getDatabaseSslConfig,
 } from '@/server/db/connection';
+
+const baseUrl = 'postgresql://test_user:placeholder@db.example.test:5432/ict_lms';
 
 describe('R4.2 database connection security', () => {
   it('requires DATABASE_URL', () => {
@@ -10,27 +16,117 @@ describe('R4.2 database connection security', () => {
       .toThrow(/DATABASE_URL/);
   });
 
-  it('rejects explicitly insecure database SSL modes', () => {
-    for (const sslmode of ['disable', 'false']) {
-      expect(() => getDatabaseSslConfig(
-        { NODE_ENV: 'development' },
-        `postgresql://user:placeholder@localhost:5432/db?sslmode=${sslmode}`,
-      )).toThrow(/cannot be disabled/);
+  it.each(['require', 'verify-ca', 'verify-full'])(
+    'enforces certificate validation and strips sslmode=%s before node-postgres parses the URL',
+    (mode) => {
+      const config = getDatabasePoolConfig({
+        DATABASE_URL: `${baseUrl}?sslmode=${mode}`,
+        NODE_ENV: 'production',
+      });
+
+      expect(config.connectionString).not.toMatch(/sslmode/i);
+      expect(config.ssl.rejectUnauthorized).toBe(true);
+
+      const client = new pg.Client(config);
+      expect(client.connectionParameters.ssl.rejectUnauthorized).toBe(true);
+      expect(client.connectionParameters.ssl.checkServerIdentity).toBeTypeOf('function');
+    },
+  );
+
+  it('uses hostname validation for require and verify-full but not verify-ca', () => {
+    const certificate = {
+      subject: { CN: 'database.example.test' },
+      subjectaltname: 'DNS:database.example.test',
+    };
+    const tlsOptions = mode => getDatabaseSslConfig(
+      { DATABASE_SSL_MODE: mode },
+      baseUrl,
+    );
+
+    expect(tlsOptions('require').checkServerIdentity('wrong.example.test', certificate))
+      .toBeInstanceOf(Error);
+    expect(tlsOptions('verify-full').checkServerIdentity('wrong.example.test', certificate))
+      .toBeInstanceOf(Error);
+    expect(tlsOptions('verify-ca').checkServerIdentity('wrong.example.test', certificate))
+      .toBeUndefined();
+  });
+
+  it('uses a supplied CA with each certificate-validating mode', () => {
+    for (const mode of ['require', 'verify-ca', 'verify-full']) {
+      const ssl = getDatabaseSslConfig({
+        DATABASE_SSL_MODE: mode,
+        DATABASE_CA_CERT: '-----BEGIN CERTIFICATE-----\nplaceholder\n-----END CERTIFICATE-----',
+      }, baseUrl);
+
+      expect(ssl.ca).toContain('BEGIN CERTIFICATE');
+      expect(ssl.rejectUnauthorized).toBe(true);
     }
   });
 
-  it('uses certificate validation for production connections', () => {
-    const ssl = getDatabaseSslConfig(
-      { NODE_ENV: 'production', DATABASE_SSL_MODE: 'verify-full' },
-      'postgresql://user:placeholder@database.example:5432/db',
-    );
+  it('loads a custom CA from the configured file path', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'ict-lms-ca-'));
+    const certificatePath = join(directory, 'ca.pem');
+    const certificate = '-----BEGIN CERTIFICATE-----\nplaceholder\n-----END CERTIFICATE-----';
+    writeFileSync(certificatePath, certificate);
 
-    expect(ssl).toEqual({ rejectUnauthorized: true });
+    try {
+      expect(getDatabaseSslConfig({
+        DATABASE_SSL_MODE: 'verify-full',
+        DATABASE_CA_CERT_PATH: certificatePath,
+      }, baseUrl).ca).toBe(certificate);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    'sslmode=disable',
+    'sslmode=prefer',
+    'sslmode=no-verify',
+    'ssl=0',
+    'ssl=false',
+    'ssl=no-verify',
+    'sslrootcert=/tmp/root.crt',
+    'sslcert=/tmp/client.crt',
+    'sslkey=/tmp/client.key',
+    'uselibpqcompat=true',
+  ])('rejects unsafe or conflicting URL parameter %s', parameter => {
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: `${baseUrl}?${parameter}`,
+      NODE_ENV: 'production',
+    })).toThrow();
+  });
+
+  it('rejects explicit TLS disablement and conflicting SSL mode settings', () => {
+    expect(() => getDatabaseSslConfig({
+      DATABASE_SSL_MODE: 'disable',
+      NODE_ENV: 'development',
+    }, baseUrl)).toThrow(/cannot be disabled/);
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: `${baseUrl}?sslmode=require`,
+      DATABASE_SSL_MODE: 'verify-ca',
+    })).toThrow(/must match/);
+  });
+
+  it('rejects duplicate SSL modes and unsupported protocols', () => {
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: `${baseUrl}?sslmode=require&sslmode=verify-full`,
+    })).toThrow(/multiple sslmode/);
+    expect(() => getDatabasePoolConfig({
+      DATABASE_URL: 'https://db.example.test/ict_lms',
+      DATABASE_SSL_MODE: 'verify-full',
+    })).toThrow(/postgres.*protocol/i);
+  });
+
+  it('uses verify-full by default in production and explicit plaintext only for local development', () => {
+    expect(getDatabaseSslConfig({ NODE_ENV: 'production' }, baseUrl))
+      .toMatchObject({ rejectUnauthorized: true });
+    expect(getDatabaseSslConfig({ NODE_ENV: 'development' }, baseUrl)).toBe(false);
   });
 
   it('limits pool size and retains safe defaults', () => {
     const config = getDatabasePoolConfig({
-      DATABASE_URL: 'postgresql://user:placeholder@localhost:5432/db',
+      DATABASE_URL: baseUrl,
       DATABASE_SSL_MODE: 'require',
       DATABASE_POOL_MAX: '12',
     });
@@ -39,5 +135,13 @@ describe('R4.2 database connection security', () => {
     expect(config.connectionTimeoutMillis).toBe(10_000);
     expect(config.idleTimeoutMillis).toBe(30_000);
     expect(config.ssl.rejectUnauthorized).toBe(true);
+  });
+
+  it('contains one unmistakable DATABASE_URL placeholder in the example', () => {
+    const example = readFileSync('.env.example', 'utf8');
+    const databaseUrls = example.match(/^DATABASE_URL=/gm) ?? [];
+    expect(databaseUrls).toHaveLength(1);
+    expect(example).toContain('DATABASE_URL="REPLACE_WITH_COMPLETE_POSTGRESQL_DATABASE_URL"');
+    expect(example).not.toMatch(/^DATABASE_URL=.*(?:DATABASE_HOST|DATABASE_PASSWORD)/m);
   });
 });

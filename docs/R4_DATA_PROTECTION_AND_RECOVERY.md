@@ -121,12 +121,14 @@ responses.
 - Added a shared PostgreSQL pool configuration with:
   - required `DATABASE_URL`;
   - bounded pool and connection timeout settings;
-  - `rejectUnauthorized: true`;
-  - rejection of `sslmode=disable` and insecure false SSL settings;
+  - certificate verification and hostname verification for `require` and `verify-full`;
+  - certificate-chain-only verification for `verify-ca`;
+  - rejection of insecure or conflicting URL TLS options;
   - optional `DATABASE_SSL_MODE`, `DATABASE_CA_CERT` and `DATABASE_CA_CERT_PATH`;
-  - production TLS default of `require`.
+  - production TLS default of `verify-full`;
+  - local development plaintext only when no explicit TLS mode is configured.
 - Applied the shared configuration to the application Prisma adapter and seed script.
-- Updated `.env.example` with placeholders and safe variable names.
+- Updated `.env.example` with one unmistakable database URL placeholder and safe variable names.
 
 ### Supabase connection compatibility
 
@@ -135,9 +137,13 @@ Status: **Documented but not configured**.
 Before production deployment, the database administrator must identify whether the deployment
 uses Supabase's direct or pooler endpoint and whether a custom CA is required by that endpoint.
 Use the matching `DATABASE_URL` from Supabase in server-side deployment environment variables.
-The URL may include `sslmode=require`, `verify-full` or the equivalent approved mode.
+Configure `DATABASE_SSL_MODE` to `verify-full` unless the database administrator requires another
+supported mode. If an `sslmode` query parameter is included in the URL, it must match
+`DATABASE_SSL_MODE`; the application removes it before passing the URL to node-postgres.
 
-Do not enable `sslmode=disable`, set `rejectUnauthorized=false`, or add a broad certificate bypass.
+Do not use `ssl=0`, `ssl=false`, `sslmode=disable`, `sslmode=prefer`, `sslmode=no-verify`,
+`uselibpqcompat`, or any URL-provided certificate/key path. The application rejects these options.
+Do not set `rejectUnauthorized=false` or add a broad certificate bypass.
 If Supabase certificate validation requires an explicit CA, configure `DATABASE_CA_CERT` or a secret
 mounted file referenced by `DATABASE_CA_CERT_PATH`; never place a real certificate or key in Git.
 
@@ -169,9 +175,10 @@ database logging.
 
 ### T4.2 test cases
 
-Unit tests cover missing `DATABASE_URL`, rejected disable modes, certificate-validation defaults,
-pool limits and connection timeouts. Production secret values and live database connections are
-not used.
+Unit tests cover each supported TLS mode, hostname verification, custom CA configuration, unsafe
+URL parameters, conflicting modes, pool limits and connection timeouts. The installed
+node-postgres client is instantiated in the tests to confirm that the sanitized URL cannot replace
+the explicit TLS object. Production secret values and live database connections are not used.
 
 ## T4.3 - Backup Theft or Deletion
 
