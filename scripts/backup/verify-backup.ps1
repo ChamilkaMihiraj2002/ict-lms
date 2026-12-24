@@ -1,12 +1,15 @@
 
+param(
+    [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe",
+    [string]$BackupDirectory = (Join-Path $PSScriptRoot "output")
+)
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "backup-security.ps1")
 
 # ==========================================
 # ICT LMS - Encrypted Backup Verification
 # ==========================================
 
-$SevenZip = "C:\Program Files\7-Zip\7z.exe"
-$BackupDirectory = Join-Path $PSScriptRoot "output"
 
 # Check 7-Zip installation.
 if (-not (Test-Path -LiteralPath $SevenZip)) {
@@ -51,7 +54,36 @@ foreach ($File in $EncryptedFiles) {
         throw "Encrypted archive is empty: $($File.Name)"
     }
 
+    $EncryptionMetadataPath = "$($File.FullName).metadata.json"
+    if (-not (Test-Path -LiteralPath $EncryptionMetadataPath -PathType Leaf)) {
+        throw "Encryption metadata is missing: $($File.Name)"
+    }
+    try {
+        $EncryptionMetadata = Get-Content -LiteralPath $EncryptionMetadataPath -Raw | ConvertFrom-Json
+        $ArchiveHash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash
+        $ValidatedMetadata = Assert-R4EncryptedMetadata `
+            -Metadata $EncryptionMetadata `
+            -FileSizeBytes $File.Length `
+            -Sha256 $ArchiveHash
+        $SourceIdentity = $ValidatedMetadata.SourceIdentity
+    } catch {
+        throw "Encryption metadata is invalid: $($File.Name)"
+    }
+
     Write-Host "Verification PASSED: $($File.Name)"
+    $VerificationFile = "$($File.FullName).verification.json"
+    $Verification = [ordered]@{
+        timestamp = (Get-Date).ToUniversalTime().ToString("o")
+        encryptedFile = $File.Name
+        fileSizeBytes = $File.Length
+        sha256 = $ArchiveHash
+        sourceBackupTimestamp = $ValidatedMetadata.SourceBackupTimestamp
+        sourceFileSizeBytes = $ValidatedMetadata.SourceFileSizeBytes
+        sourceSha256 = $ValidatedMetadata.SourceSha256
+        sourceIdentity = $SourceIdentity
+        archiveValidation = "PASSED"
+    }
+    $Verification | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $VerificationFile -Encoding UTF8
 
     $VerifiedCount++
 }
