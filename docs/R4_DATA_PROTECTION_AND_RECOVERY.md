@@ -147,9 +147,9 @@ Before production deployment, the database administrator must identify whether t
 uses Supabase's direct or pooler endpoint and whether a custom CA is required by that endpoint.
 Use the matching `DATABASE_URL` from Supabase in server-side deployment environment variables.
 Configure `DATABASE_SSL_MODE` to `verify-full` unless the database administrator requires another
-supported mode. If an `sslmode` query parameter is included in the URL, it must match
-`DATABASE_SSL_MODE` (or production's `verify-full` default); the application removes it before
-passing the URL to node-postgres.
+supported mode. If the URL includes an `sslmode` query parameter, the configured `DATABASE_SSL_MODE`
+(or production's `verify-full` default) takes precedence. The application removes the URL parameter
+before passing the URL to node-postgres, and rejects `sslmode=disable` and unsupported values.
 
 Do not use `ssl=0`, `ssl=false`, `sslmode=disable`, `sslmode=prefer`, `sslmode=no-verify`,
 `uselibpqcompat`, or any URL-provided certificate/key path. The application rejects these options.

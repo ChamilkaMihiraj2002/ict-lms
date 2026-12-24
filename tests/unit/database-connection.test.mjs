@@ -108,15 +108,18 @@ describe('R4.2 database connection security', () => {
     })).toThrow();
   });
 
-  it('rejects explicit TLS disablement and conflicting SSL mode settings', () => {
+  it('rejects explicit TLS disablement and uses the configured mode over the URL mode', () => {
     expect(() => getDatabaseSslConfig({
       DATABASE_SSL_MODE: 'disable',
       NODE_ENV: 'development',
     }, baseUrl)).toThrow(/cannot be disabled/);
-    expect(() => getDatabasePoolConfig({
+
+    const config = getDatabasePoolConfig({
       DATABASE_URL: `${baseUrl}?sslmode=require`,
-      DATABASE_SSL_MODE: 'verify-ca',
-    })).toThrow(/must match/);
+      DATABASE_SSL_MODE: 'verify-full',
+    });
+    expect(config.connectionString).not.toMatch(/sslmode/i);
+    expect(config.ssl.checkServerIdentity).toBeTypeOf('function');
   });
 
   it('rejects unsupported SSL modes', () => {
@@ -134,10 +137,13 @@ describe('R4.2 database connection security', () => {
   });
 
   it('does not let a production URL weaken the verify-full default', () => {
-    expect(() => getDatabasePoolConfig({
+    const config = getDatabasePoolConfig({
       DATABASE_URL: `${baseUrl}?sslmode=verify-ca`,
       NODE_ENV: 'production',
-    })).toThrow(/production TLS default/);
+    });
+
+    expect(config.connectionString).not.toMatch(/sslmode/i);
+    expect(config.ssl.checkServerIdentity).toBeTypeOf('function');
   });
 
   it('rejects duplicate SSL modes and unsupported protocols', () => {

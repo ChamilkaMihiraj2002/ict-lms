@@ -54,8 +54,13 @@ function resolveSslMode(env: DatabaseEnvironment, urlMode: string | undefined) {
   const environmentMode = env.DATABASE_SSL_MODE?.trim().toLowerCase();
   const productionDefault = env.NODE_ENV === 'production' ? 'verify-full' : undefined;
   const authoritativeMode = environmentMode || productionDefault;
-  if (authoritativeMode && urlMode && authoritativeMode !== urlMode) {
-    throw new Error('DATABASE_SSL_MODE or the production TLS default must match DATABASE_URL sslmode.');
+  if (urlMode === 'disable') {
+    throw new Error('Database TLS cannot be disabled by an explicit setting or in production.');
+  }
+  if (urlMode && !['require', 'verify-ca', 'verify-full'].includes(urlMode)) {
+    throw new Error(
+      'Unsupported database SSL mode. Use require, verify-ca or verify-full.',
+    );
   }
 
   const mode = authoritativeMode || urlMode || 'disable';
