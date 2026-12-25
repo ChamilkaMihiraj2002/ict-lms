@@ -88,11 +88,6 @@ foreach ($name in $script:GlobalVariableNames) {
         return $global:R4MockSchemaRows
     }
 
-    function Read-Host {
-        param([string]$Prompt)
-        return $global:R4MockConfirmation
-    }
-
     function New-R4BackupFixture {
         param([Parameter(Mandatory = $true)][string]$Directory)
 
@@ -178,6 +173,12 @@ AfterAll {
 }
 
 Describe "R4 backup script coverage" {
+    BeforeEach {
+        Mock Read-Host {
+            return $global:R4MockConfirmation
+        }
+    }
+
     It "executes the existing 23 backup-security guardrails" {
         $result = & $script:GuardrailTests 2>&1 | Out-String
         $result | Should -Match "RESULT 23 passed, 0 failed"
